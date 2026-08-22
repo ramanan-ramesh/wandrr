@@ -345,7 +345,9 @@ class _TripEditorPageInternal extends StatelessWidget {
           value: BlocProvider.of<TripManagementBloc>(pageContext),
           child: NotificationListener<ScrollUpdateNotification>(
             onNotification: (notification) {
-              FocusManager.instance.primaryFocus?.unfocus();
+              if (notification.dragDetails != null) {
+                FocusManager.instance.primaryFocus?.unfocus();
+              }
               return false;
             },
             child: Padding(
