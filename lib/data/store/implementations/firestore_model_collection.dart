@@ -1,20 +1,89 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:wandrr/data/store/models/change_set.dart';
 import 'package:wandrr/data/store/models/collection_item_change_metadata.dart';
-import 'package:wandrr/data/store/models/collection_item_change_set.dart';
-import 'package:wandrr/data/store/models/leaf_repository_item.dart';
+import 'package:wandrr/data/store/models/collection_item_document.dart';
 import 'package:wandrr/data/store/models/model_collection.dart';
 
 /// A Firestore-backed collection that manages a set of models with automatic synchronization.
 /// Uses Firestore's withConverter API for type-safe document conversion.
-class FirestoreModelCollection<Model>
-    implements ModelCollectionModifier<Model> {
-  final CollectionReference<LeafRepositoryItem<Model>>
+///
+/// ## Lifecycle
+///
+/// On construction a Firestore snapshot listener is attached immediately.
+/// The very first snapshot populates [_items] and fires [onLoaded] once —
+/// **no change-stream events are emitted during this initial load**.
+/// Consumers should read [items] after [onLoaded] fires for initial state.
+///
+/// ## Write operations (`tryAdd` / `tryDeleteItem` / `tryUpdateItem`)
+///
+/// All three write methods are **synchronous and fire-and-forget**:
+/// - They mark the document ID in [_idListFromExplicitActions].
+/// - They submit the Firestore write without awaiting it.
+/// - They do **not** mutate [_items] or emit any events directly.
+///
+/// The Firestore snapshot listener is the **sole source of truth** for both
+/// local-state mutations and stream emissions.
+///
+/// ## Event-emission contract (post initial-load only)
+///
+/// ### [onDocumentAdded]
+/// Fires once per `DocumentChangeType.added` echo whose ID is not already
+/// in [_items].
+/// - `isFromExplicitAction: true`  → triggered by a local [tryAdd] call.
+/// - `isFromExplicitAction: false` → remote add from another collaborator.
+/// - **Guarantee**: one event per [tryAdd] call (Firestore always echoes
+///   new documents as `added`).
+///
+/// ### [onDocumentDeleted]
+/// Fires once per `DocumentChangeType.removed` echo whose ID was in [_items].
+/// - `isFromExplicitAction: true`  → triggered by a local [tryDeleteItem].
+/// - `isFromExplicitAction: false` → remote delete.
+/// - **Guarantee**: one event per [tryDeleteItem] call, provided the document
+///   exists in [_items] at the time of the echo.
+///
+/// ### [onDocumentUpdated]
+/// Fires on `DocumentChangeType.modified` echoes, **with different suppression
+/// rules depending on the action source**:
+/// - **Explicit action** (`isFromExplicitAction: true`): emitted whenever
+///   Firestore delivers a `modified` echo **and** the document ID was marked
+///   by [tryUpdateItem].  Always emitted regardless of whether
+///   `beforeUpdate.facade == afterUpdate.facade`, because a facade-equal write
+///   is still a confirmed change that callers need to count.
+///   **Important**: Firestore does **not** deliver a `modified` echo for a
+///   no-op write (data identical to what is already stored on the server).
+///   Callers that track operation completion via `_pendingOperations` must
+///   therefore *not* count updates where the entity is unchanged — see
+///   `saveAllLegs` which compares each leg against `transitCollection.items`
+///   before dispatching and counting an update event.
+/// - **Remote change** (`isFromExplicitAction: false`): only emitted when
+///   `beforeUpdate.facade != afterUpdate.facade`. Suppresses noise from
+///   server-side metadata writes that produce no real data change and avoids
+///   unnecessary UI rebuilds.
+///
+/// ## Implication for `saveAllLegs` / `_pendingOperations`
+///
+/// `ConflictAwareActionPage` sets `_pendingOperations = operationCount`
+/// (the number of bloc events dispatched by `saveAllLegs`) and decrements it
+/// on every `UpdatedTripEntity<T>` state.  The counts match only when:
+/// - Each [tryAdd]         → exactly 1 `onDocumentAdded`  → 1 decrement.
+/// - Each [tryDeleteItem]  → exactly 1 `onDocumentDeleted` → 1 decrement.
+/// - Each [tryUpdateItem]  → exactly 1 `onDocumentUpdated` → 1 decrement,
+///   but **only when Firestore echoes `modified`**, which requires the written
+///   data to differ from what is already stored.  Callers must compare before
+///   dispatching; `saveAllLegs` does this via `stored != leg`.
+class FirestoreModelCollection<TModel>
+    implements ModelCollectionModifier<TModel> {
+  final CollectionReference<CollectionDocument<TModel>>
       _typedCollectionReference;
-  bool _shouldListenToUpdates = false;
   StreamSubscription? _collectionStreamSubscription;
   bool _isLoaded = false;
+
+  /// IDs of documents that were explicitly added/deleted/updated by local
+  /// actions. The Firestore listener will skip emitting stream events for
+  /// these IDs exactly once, since the caller already handles the UI change.
+  final Set<String> _idListFromExplicitActions = {};
   final StreamController<bool> _isLoadedStreamController =
       StreamController<bool>.broadcast();
 
@@ -22,44 +91,42 @@ class FirestoreModelCollection<Model>
   ///
   /// [collectionReference] - The raw Firestore collection reference
   /// [fromDocumentSnapshot] - Function to convert a DocumentSnapshot to a LeafRepositoryItem
-  /// [leafRepositoryItemCreator] - Function to create a LeafRepositoryItem from a Model
+  /// [collectionDocumentCreator] - Function to create a LeafRepositoryItem from a Model
   /// [query] - Optional query to filter the collection
   static ModelCollectionModifier<Model> createInstance<Model>(
       CollectionReference collectionReference,
-      RepositoryDocument<Model> Function(DocumentSnapshot documentSnapshot)
+      CollectionDocument<Model> Function(DocumentSnapshot documentSnapshot)
           fromDocumentSnapshot,
-      RepositoryDocument<Model> Function(Model) leafRepositoryItemCreator,
+      CollectionDocument<Model> Function(Model) collectionDocumentCreator,
       {Query? query}) {
     // Create typed converter for Firestore
     final typedCollectionReference =
-        collectionReference.withConverter<RepositoryDocument<Model>>(
+        collectionReference.withConverter<CollectionDocument<Model>>(
       fromFirestore: (snapshot, _) => fromDocumentSnapshot(snapshot),
       toFirestore: (item, _) => item.toJson(),
     );
 
     // Apply query with converter if provided
-    Query<RepositoryDocument<Model>>? typedQuery;
+    Query<CollectionDocument<Model>>? typedQuery;
     if (query != null) {
-      typedQuery = query.withConverter<RepositoryDocument<Model>>(
+      typedQuery = query.withConverter<CollectionDocument<Model>>(
         fromFirestore: (snapshot, _) => fromDocumentSnapshot(snapshot),
         toFirestore: (item, _) => item.toJson(),
       );
     }
 
-    var collection = FirestoreModelCollection<Model>._(
+    return FirestoreModelCollection<Model>._(
       typedCollectionReference: typedCollectionReference,
-      typedQuery: typedQuery,
-      repositoryItemCreator: leafRepositoryItemCreator,
+      typedReadQuery: typedQuery,
+      collectionDocumentCreator: collectionDocumentCreator,
       collectionItems: [],
     );
-    collection.startListening();
-    return collection;
   }
 
   @override
-  Iterable<Model> get collectionItems =>
-      _collectionItems.map((collectionItem) => collectionItem.facade);
-  final List<RepositoryDocument<Model>> _collectionItems;
+  Iterable<TModel> get items =>
+      _items.map((collectionItem) => collectionItem.facade);
+  final List<CollectionDocument<TModel>> _items;
 
   @override
   bool get isLoaded => _isLoaded;
@@ -74,206 +141,172 @@ class FirestoreModelCollection<Model>
     await _updationStreamController.close();
     await _deletionStreamController.close();
     await _additionStreamController.close();
-    _collectionItems.clear();
+    _items.clear();
   }
 
   @override
-  Stream<CollectionItemChangeMetadata<Model>> get onDocumentAdded =>
+  Stream<CollectionItemChangeMetadata<TModel>> get onDocumentAdded =>
       _additionStreamController.stream;
-  final StreamController<CollectionItemChangeMetadata<Model>>
+  final StreamController<CollectionItemChangeMetadata<TModel>>
       _additionStreamController =
-      StreamController<CollectionItemChangeMetadata<Model>>.broadcast();
+      StreamController<CollectionItemChangeMetadata<TModel>>.broadcast();
 
   @override
-  Stream<CollectionItemChangeMetadata<Model>> get onDocumentDeleted =>
+  Stream<CollectionItemChangeMetadata<TModel>> get onDocumentDeleted =>
       _deletionStreamController.stream;
-  final StreamController<CollectionItemChangeMetadata<Model>>
+  final StreamController<CollectionItemChangeMetadata<TModel>>
       _deletionStreamController =
-      StreamController<CollectionItemChangeMetadata<Model>>.broadcast();
+      StreamController<CollectionItemChangeMetadata<TModel>>.broadcast();
 
   @override
-  Stream<CollectionItemChangeMetadata<CollectionItemChangeSet<Model>>>
+  Stream<CollectionItemChangeMetadata<Changeset<TModel>>>
       get onDocumentUpdated => _updationStreamController.stream;
-  final StreamController<
-          CollectionItemChangeMetadata<CollectionItemChangeSet<Model>>>
+  final StreamController<CollectionItemChangeMetadata<Changeset<TModel>>>
       _updationStreamController = StreamController<
-          CollectionItemChangeMetadata<
-              CollectionItemChangeSet<Model>>>.broadcast();
+          CollectionItemChangeMetadata<Changeset<TModel>>>.broadcast();
 
   @override
-  RepositoryDocument<Model> Function(Model model) repositoryItemCreator;
+  CollectionDocument<TModel> Function(TModel model) collectionDocumentCreator;
 
   @override
-  Future<void> runUpdateTransaction(
-      Future<void> Function() updateTransaction) async {
-    _collectionStreamSubscription?.pause();
-    _shouldListenToUpdates = false;
-    await updateTransaction();
-    _collectionStreamSubscription?.resume();
-    _shouldListenToUpdates = true;
+  void tryAdd(TModel toAdd) {
+    final collectionDocument = collectionDocumentCreator(toAdd);
+    // Generate a local document reference so the ID is known immediately
+    // without awaiting Firestore.
+    final docRef = _typedCollectionReference.doc();
+    collectionDocument.id = docRef.id;
+    // Mark ID — the snapshot listener will emit onDocumentAdded with
+    // isFromExplicitAction: true when the echo arrives.
+    _idListFromExplicitActions.add(docRef.id);
+    // Fire-and-forget — no need to await.
+    docRef.set(collectionDocument, SetOptions(merge: false));
   }
 
   @override
-  Future<Model?> tryAdd(Model toAdd) async {
-    RepositoryDocument<Model>? addedCollectionItem;
-
-    await runUpdateTransaction(() async {
-      var leafRepositoryItem = repositoryItemCreator(toAdd);
-      var addResult = await _typedCollectionReference.add(leafRepositoryItem);
-      addedCollectionItem = leafRepositoryItem;
-      addedCollectionItem!.id = addResult.id;
-      _collectionItems.add(addedCollectionItem!);
-      _additionStreamController.add(CollectionItemChangeMetadata(
-          addedCollectionItem!.facade,
-          isFromExplicitAction: true));
-    });
-
-    return addedCollectionItem?.facade;
+  void tryDeleteItem(TModel toDelete) {
+    final collectionDocument = collectionDocumentCreator(toDelete);
+    final docId = collectionDocument.documentReference.id;
+    // Mark ID — the snapshot listener will emit onDocumentDeleted with
+    // isFromExplicitAction: true when the echo arrives.
+    _idListFromExplicitActions.add(docId);
+    // Fire-and-forget — no need to await.
+    _typedCollectionReference.doc(docId).delete();
   }
 
   @override
-  FutureOr<bool> tryDeleteItem(Model toDelete) async {
-    var didDelete = false;
-    await runUpdateTransaction(() async {
-      var leafRepositoryItem = repositoryItemCreator(toDelete);
-      didDelete = await _tryDeleteCollectionItem(leafRepositoryItem);
-      if (didDelete) {
-        _deletionStreamController.add(CollectionItemChangeMetadata(
-            leafRepositoryItem.facade,
-            isFromExplicitAction: true));
-      }
-    });
-    return didDelete;
-  }
-
-  @override
-  FutureOr<bool> tryUpdateItem(Model toUpdate) async {
-    var didUpdate = false;
-    await runUpdateTransaction(() async {
-      var leafRepositoryItem = repositoryItemCreator(toUpdate);
-      var matchingElementIndex = _collectionItems.indexWhere((repositoryItem) =>
-          repositoryItem.documentReference.id ==
-          leafRepositoryItem.documentReference.id);
-      if (matchingElementIndex == -1) {
-        didUpdate = false;
-        return;
-      }
-      var collectionItemBeforeUpdate = _collectionItems[matchingElementIndex];
-
-      var typedDocRef = _typedCollectionReference
-          .doc(leafRepositoryItem.documentReference.id);
-
-      try {
-        await typedDocRef.set(leafRepositoryItem, SetOptions(merge: false));
-        didUpdate = true;
-      } catch (e) {
-        didUpdate = false;
-      }
-
-      if (didUpdate) {
-        _collectionItems[matchingElementIndex] = leafRepositoryItem;
-        _updationStreamController.add(CollectionItemChangeMetadata(
-            CollectionItemChangeSet(
-                collectionItemBeforeUpdate.facade, leafRepositoryItem.facade),
-            isFromExplicitAction: true));
-      }
-    });
-    return didUpdate;
+  void tryUpdateItem(TModel toUpdate) {
+    final collectionDocument = collectionDocumentCreator(toUpdate);
+    final docId = collectionDocument.documentReference.id;
+    if (!_items.any((document) => document.documentReference.id == docId)) {
+      return;
+    }
+    // Mark ID — the snapshot listener will emit onDocumentUpdated with
+    // isFromExplicitAction: true when the echo arrives.
+    _idListFromExplicitActions.add(docId);
+    // Fire-and-forget — no need to await.
+    _typedCollectionReference
+        .doc(docId)
+        .set(collectionDocument, SetOptions(merge: false));
   }
 
   void _onCollectionDataUpdate(
-      List<DocumentChange<RepositoryDocument<Model>>> documentChanges) {
-    if (!_shouldListenToUpdates) return;
-    if (!_isLoaded) {
-      _isLoaded = true;
-      _isLoadedStreamController.add(true);
-    }
-    if (documentChanges.isEmpty) return;
-    for (final documentChange in documentChanges) {
-      var documentSnapshot = documentChange.doc;
-      var leafRepositoryItem = documentSnapshot.data();
+      List<DocumentChange<CollectionDocument<TModel>>> documentChanges) {
+    // Capture whether this is the very first snapshot before mutating state.
+    final isInitialLoad = !_isLoaded;
 
-      if (leafRepositoryItem == null) {
+    for (final documentChange in documentChanges) {
+      final documentSnapshot = documentChange.doc;
+      final collectionDocument = documentSnapshot.data();
+
+      if (collectionDocument == null) {
         continue;
       }
 
       switch (documentChange.type) {
         case DocumentChangeType.added:
           {
-            if (!_collectionItems.any((element) =>
-                element.documentReference.id ==
-                leafRepositoryItem.documentReference.id)) {
-              _collectionItems.add(leafRepositoryItem);
-              _additionStreamController.add(CollectionItemChangeMetadata(
-                  leafRepositoryItem.facade,
-                  isFromExplicitAction: false));
+            final docId = collectionDocument.documentReference.id;
+            final isExplicit = _idListFromExplicitActions.remove(docId);
+            if (!_items.any((e) => e.documentReference.id == docId)) {
+              _items.add(collectionDocument);
+              // During initial load emit nothing — consumers read from [items]
+              // after [onLoaded] fires.
+              if (!isInitialLoad) {
+                _additionStreamController.add(CollectionItemChangeMetadata(
+                    collectionDocument.facade,
+                    isFromExplicitAction: isExplicit));
+              }
             }
-
             break;
           }
         case DocumentChangeType.removed:
           {
-            if (_collectionItems.any((element) =>
-                element.documentReference.id == documentSnapshot.id)) {
-              _collectionItems.removeWhere((element) =>
-                  element.documentReference.id == documentSnapshot.id);
-              _deletionStreamController.add(CollectionItemChangeMetadata(
-                  leafRepositoryItem.facade,
-                  isFromExplicitAction: false));
+            final docId = documentSnapshot.id;
+            final isExplicit = _idListFromExplicitActions.remove(docId);
+            if (_items.any((e) => e.documentReference.id == docId)) {
+              _items.removeWhere((e) => e.documentReference.id == docId);
+              if (!isInitialLoad) {
+                _deletionStreamController.add(CollectionItemChangeMetadata(
+                    collectionDocument.facade,
+                    isFromExplicitAction: isExplicit));
+              }
             }
             break;
           }
         case DocumentChangeType.modified:
           {
-            var matchingElementIndex = _collectionItems.indexWhere((element) =>
-                element.documentReference.id == documentSnapshot.id);
-            var collectionItemBeforeUpdate =
-                _collectionItems[matchingElementIndex];
-            if (collectionItemBeforeUpdate.facade !=
-                leafRepositoryItem.facade) {
-              _collectionItems[matchingElementIndex] = leafRepositoryItem;
+            final docId = documentSnapshot.id;
+            final matchingElementIndex =
+                _items.indexWhere((e) => e.documentReference.id == docId);
+            if (matchingElementIndex == -1) {
+              break;
+            }
+            final isExplicit = _idListFromExplicitActions.remove(docId);
+            final collectionItemBeforeUpdate = _items[matchingElementIndex];
+            _items[matchingElementIndex] = collectionDocument;
+            // Always emit for explicit actions so callers tracking
+            // _pendingOperations receive exactly one completion signal per
+            // tryUpdateItem call (see class-level doc for details).
+            // For remote changes, only emit when the facade actually changed
+            // to avoid spurious UI rebuilds.
+            final shouldEmit = !isInitialLoad &&
+                (isExplicit ||
+                    collectionItemBeforeUpdate.facade !=
+                        collectionDocument.facade);
+            if (shouldEmit) {
               _updationStreamController.add(CollectionItemChangeMetadata(
-                  CollectionItemChangeSet(collectionItemBeforeUpdate.facade,
-                      leafRepositoryItem.facade),
-                  isFromExplicitAction: false));
+                  Changeset(collectionItemBeforeUpdate.facade,
+                      collectionDocument.facade),
+                  isFromExplicitAction: isExplicit));
             }
             break;
           }
       }
     }
-  }
 
-  FutureOr<bool> _tryDeleteCollectionItem(RepositoryDocument toDelete) async {
-    var didDelete = false;
-    await toDelete.documentReference.delete().onError((error, stackTrace) {
-      didDelete = false;
-    }).then((value) {
-      didDelete = true;
-    });
-
-    return didDelete;
+    // Emit [onLoaded] only after all items from the first snapshot are
+    // committed to [_items], so listeners see a fully-populated collection.
+    if (isInitialLoad) {
+      _isLoaded = true;
+      _isLoadedStreamController.add(true);
+    }
   }
 
   FirestoreModelCollection._({
-    required this.repositoryItemCreator,
-    required CollectionReference<RepositoryDocument<Model>>
+    required CollectionReference<CollectionDocument<TModel>>
         typedCollectionReference,
-    required this.typedQuery,
-    required List<RepositoryDocument<Model>> collectionItems,
+    required this.collectionDocumentCreator,
+    required Query<CollectionDocument<TModel>>? typedReadQuery,
+    required List<CollectionDocument<TModel>> collectionItems,
   })  : _typedCollectionReference = typedCollectionReference,
-        _collectionItems = collectionItems;
-
-  final Query<RepositoryDocument<Model>>? typedQuery;
-
-  void startListening() {
-    if (_collectionStreamSubscription != null) return;
-    _shouldListenToUpdates = false;
-    final Query<RepositoryDocument<Model>> queryToUse = typedQuery != null
-        ? typedQuery!
-        : (_typedCollectionReference as Query<RepositoryDocument<Model>>);
+        _items = collectionItems {
+    if (_collectionStreamSubscription != null) {
+      return;
+    }
+    final queryToUse = typedReadQuery ??
+        (_typedCollectionReference as Query<CollectionDocument<TModel>>);
     _collectionStreamSubscription = queryToUse
         .snapshots()
         .listen((event) => _onCollectionDataUpdate(event.docChanges));
-    _shouldListenToUpdates = true;
   }
 }

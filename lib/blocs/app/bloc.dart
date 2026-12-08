@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,7 +30,7 @@ class MasterPageBloc extends Bloc<MasterPageEvent, MasterPageState> {
     on<ChangeTheme>(_onThemeChange);
     on<ChangeLanguage>(_onLanguageChange);
     on<AuthenticateWithUsernamePassword>(_onAuthenticateWithUsernamePassword);
-    on<AuthenticateWithThirdParty>(_onAuthenticateWithThirdParty);
+    on<AuthenticateWithGoogle>(_onAuthenticateWithThirdParty);
     on<ResendEmailVerification>(_onResendEmailVerification);
     on<Logout>(_onLogout);
     on<_StartupInternal>(_onStartup);
@@ -42,8 +43,8 @@ class MasterPageBloc extends Bloc<MasterPageEvent, MasterPageState> {
   }
 
   @override
-  Future<void> close() {
-    _updateRemoteConfigSubscription?.cancel();
+  Future<void> close() async {
+    await _updateRemoteConfigSubscription?.cancel();
     return super.close();
   }
 
@@ -60,8 +61,12 @@ class MasterPageBloc extends Bloc<MasterPageEvent, MasterPageState> {
 
   FutureOr<void> _onThemeChange(
       ChangeTheme event, Emitter<MasterPageState> emit) async {
+    if (_appDataRepository!.activeThemeMode == event.themeModeToChangeTo) {
+      return;
+    }
     await _appDataRepository!.setActiveThemeMode(event.themeModeToChangeTo);
-    emit(ActiveThemeModeChanged());
+    emit(
+        ActiveThemeModeChanged(themeMode: _appDataRepository!.activeThemeMode));
   }
 
   FutureOr<void> _onLanguageChange(
@@ -70,20 +75,21 @@ class MasterPageBloc extends Bloc<MasterPageEvent, MasterPageState> {
       return;
     }
     await _appDataRepository!.setActiveLanguage(event.languageToChangeTo);
-    emit(ActiveLanguageChanged());
+    emit(ActiveLanguageChanged(
+        locale: Locale(_appDataRepository!.activeLanguage)));
   }
 
   FutureOr<void> _onLogout(Logout event, Emitter<MasterPageState> emit) async {
     var didSignOut = await _appDataRepository!.userManagement.trySignOut();
     if (didSignOut) {
-      emit(AuthStateChanged(authStatus: AuthStatus.loggedOut));
+      emit(const AuthStateChanged(authStatus: AuthStatus.loggedOut));
     }
   }
 
   FutureOr<void> _onAuthenticateWithUsernamePassword(
       AuthenticateWithUsernamePassword event,
       Emitter<MasterPageState> emit) async {
-    emit(AuthStateChanged(authStatus: AuthStatus.authenticating));
+    emit(const AuthStateChanged(authStatus: AuthStatus.authenticating));
     var authStatus = AuthStatus.undefined;
     if (event.shouldRegister) {
       authStatus = await _appDataRepository!.userManagement
@@ -95,19 +101,19 @@ class MasterPageBloc extends Bloc<MasterPageEvent, MasterPageState> {
               userName: event.userName, password: event.password);
     }
     if (authStatus == AuthStatus.loggedIn) {
-      emit(AuthStateChanged(authStatus: AuthStatus.loggedIn));
+      emit(const AuthStateChanged(authStatus: AuthStatus.loggedIn));
     } else {
       emit(AuthStateChanged(authStatus: authStatus));
     }
   }
 
   FutureOr<void> _onAuthenticateWithThirdParty(
-      AuthenticateWithThirdParty event, Emitter<MasterPageState> emit) async {
-    emit(AuthStateChanged(authStatus: AuthStatus.authenticating));
-    var authStatus = await _appDataRepository!.userManagement
-        .trySignInWithThirdParty(event.authenticationType);
+      AuthenticateWithGoogle event, Emitter<MasterPageState> emit) async {
+    emit(const AuthStateChanged(authStatus: AuthStatus.authenticating));
+    var authStatus =
+        await _appDataRepository!.userManagement.trySignInWithGoogle();
     if (authStatus == AuthStatus.loggedIn) {
-      emit(AuthStateChanged(authStatus: AuthStatus.loggedIn));
+      emit(const AuthStateChanged(authStatus: AuthStatus.loggedIn));
     } else {
       emit(AuthStateChanged(authStatus: authStatus));
     }
@@ -118,18 +124,18 @@ class MasterPageBloc extends Bloc<MasterPageEvent, MasterPageState> {
     var didResendVerificationEmail = await _appDataRepository!.userManagement
         .resendVerificationEmail(event.userName, event.password);
     if (didResendVerificationEmail) {
-      emit(AuthStateChanged(authStatus: AuthStatus.verificationResent));
+      emit(const AuthStateChanged(authStatus: AuthStatus.verificationResent));
     }
   }
 
   Future<void> _initUpdateListener() async {
-    final remoteConfig = FirebaseRemoteConfig.instance;
-    await remoteConfig.setConfigSettings(RemoteConfigSettings(
-        fetchTimeout: const Duration(seconds: 30),
-        minimumFetchInterval: const Duration(minutes: 5)));
-    await remoteConfig.fetchAndActivate();
-
     if (!kIsWeb) {
+      final remoteConfig = FirebaseRemoteConfig.instance;
+      await remoteConfig.setConfigSettings(RemoteConfigSettings(
+          fetchTimeout: const Duration(seconds: 30),
+          minimumFetchInterval: const Duration(minutes: 5)));
+      await remoteConfig.fetchAndActivate();
+
       _updateRemoteConfigSubscription =
           remoteConfig.onConfigUpdated.listen((event) async {
         await remoteConfig.activate();

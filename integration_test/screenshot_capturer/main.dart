@@ -4,7 +4,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/firebase_emulator_helper.dart';
-import '../helpers/mock_location_api_service.dart';
+import '../helpers/http_overrides/mock_location_api_service.dart';
 import '../helpers/test_config.dart';
 import '../helpers/test_helpers.dart';
 import 'capturer.dart';
@@ -18,7 +18,7 @@ void main() {
       sharedPreferences = await SharedPreferences.getInstance();
       try {
         await Firebase.initializeApp();
-      } catch (e) {
+      } on Exception catch (e) {
         print('Firebase already initialized or initialization skipped: $e');
       }
       await FirebaseEmulatorHelper.configureEmulators();
@@ -31,7 +31,7 @@ void main() {
       );
       // Initialize mock location API service to intercept HTTP requests
       // Note: This creates a MockClient that can be injected into GeoLocator
-      await MockLocationApiService.initialize();
+      await MockApiServices.initialize();
       await TestHelpers.createTestTrip();
     });
 

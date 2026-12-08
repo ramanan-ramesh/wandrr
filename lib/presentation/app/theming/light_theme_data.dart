@@ -1,19 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
+import 'package:wandrr/presentation/app/theming/app_typography.dart';
 import 'package:wandrr/presentation/app/theming/constants.dart';
 
 ThemeData createLightThemeData(BuildContext context) {
+  final textTheme = AppTypography.textTheme(AppColors.lightColorScheme);
   return ThemeData(
     brightness: Brightness.light,
     visualDensity: VisualDensity.adaptivePlatformDensity,
     colorScheme: AppColors.lightColorScheme,
+    textTheme: textTheme,
+    primaryTextTheme: textTheme,
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStateProperty.all(AppColors.brandPrimary),
       trackColor: WidgetStateProperty.all(AppColors.neutral300),
     ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
-        backgroundColor: WidgetStatePropertyAll(AppColors.brandPrimary),
+        backgroundColor: const WidgetStatePropertyAll(AppColors.brandPrimary),
         foregroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) {
             return AppColors
@@ -38,15 +42,21 @@ ThemeData createLightThemeData(BuildContext context) {
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.neutral400, // Pale mint for strong contrast
       elevation: 12, // Increased elevation for better prominence
+      titleTextStyle: textTheme.titleLarge?.copyWith(
+        color: AppColors.brandSecondary,
+      ),
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
+        color: AppColors.brandSecondary,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(ThemeConstants.cardBorderRadius),
-        side: BorderSide(
+        side: const BorderSide(
           color: AppColors.neutral200, // Subtle border for definition
           width: 1,
         ),
       ),
     ),
-    bottomSheetTheme: BottomSheetThemeData(
+    bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: AppColors.lightSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -67,7 +77,7 @@ ThemeData createLightThemeData(BuildContext context) {
       selectedColor: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
+        side: const BorderSide(
           color: AppColors.brandPrimary,
           width: 2.0,
         ),
@@ -80,7 +90,7 @@ ThemeData createLightThemeData(BuildContext context) {
       elevation: 10,
       // Even higher elevation for more shadow
       shadowColor: AppColors.withOpacity(AppColors.brandSecondary, 0.22),
-      shape: RoundedRectangleBorder(
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius),
         ),
@@ -98,9 +108,9 @@ ThemeData createLightThemeData(BuildContext context) {
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
-        iconColor: WidgetStatePropertyAll(Colors.white),
-        backgroundColor: WidgetStatePropertyAll(AppColors.brandPrimary),
-        foregroundColor: WidgetStatePropertyAll(Colors.white),
+        iconColor: const WidgetStatePropertyAll(Colors.white),
+        backgroundColor: const WidgetStatePropertyAll(AppColors.brandPrimary),
+        foregroundColor: const WidgetStatePropertyAll(Colors.white),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -121,7 +131,7 @@ ThemeData createLightThemeData(BuildContext context) {
       splashColor: AppColors.withOpacity(Colors.white, 0.3),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
+        side: const BorderSide(
           color: AppColors.brandPrimary, // Green border for contrast
           width: 2,
         ),
@@ -130,7 +140,7 @@ ThemeData createLightThemeData(BuildContext context) {
     tabBarTheme: TabBarThemeData(
       indicator: BoxDecoration(
         borderRadius: BorderRadius.circular(ThemeConstants.tabIndicatorRadius),
-        gradient: LinearGradient(
+        gradient: const LinearGradient(
           colors: [
             AppColors.brandPrimary,
             AppColors.brandSecondary,
@@ -140,16 +150,11 @@ ThemeData createLightThemeData(BuildContext context) {
         ), // More vibrant gradient for visibility
       ),
       indicatorSize: TabBarIndicatorSize.tab,
-      labelStyle: const TextStyle(
-        inherit: true,
-        fontWeight: FontWeight.w600,
-        fontSize: 16,
+      labelStyle: textTheme.titleSmall?.copyWith(
         color: Colors.white,
       ),
-      unselectedLabelStyle: const TextStyle(
-        inherit: true,
+      unselectedLabelStyle: textTheme.titleSmall?.copyWith(
         fontWeight: FontWeight.w500,
-        fontSize: 16,
         color: AppColors.neutral600,
       ),
       labelColor: Colors.white,
@@ -164,10 +169,8 @@ ThemeData createLightThemeData(BuildContext context) {
       elevation: 4,
       shadowColor: AppColors.withOpacity(AppColors.brandPrimaryDark, 0.22),
       centerTitle: true,
-      titleTextStyle: TextStyle(
+      titleTextStyle: textTheme.titleLarge?.copyWith(
         color: Colors.white,
-        fontSize: 18,
-        fontWeight: FontWeight.w700,
       ),
     ),
     textSelectionTheme: TextSelectionThemeData(
@@ -177,8 +180,8 @@ ThemeData createLightThemeData(BuildContext context) {
     ),
     dropdownMenuTheme: DropdownMenuThemeData(
       menuStyle: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(AppColors.lightSurface),
-        elevation: WidgetStatePropertyAll(8),
+        backgroundColor: const WidgetStatePropertyAll(AppColors.lightSurface),
+        elevation: const WidgetStatePropertyAll(8),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -188,17 +191,17 @@ ThemeData createLightThemeData(BuildContext context) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      hintStyle: TextStyle(
+      hintStyle: textTheme.bodyMedium?.copyWith(
         fontStyle: FontStyle.italic,
         color: AppColors.neutral500,
       ),
       filled: true,
       fillColor: AppColors.lightSurfaceVariant,
-      floatingLabelStyle: TextStyle(
+      floatingLabelStyle: textTheme.bodyMedium?.copyWith(
         color: AppColors.brandSecondary,
         fontWeight: FontWeight.w600,
       ),
-      border: OutlineInputBorder(
+      border: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -207,7 +210,7 @@ ThemeData createLightThemeData(BuildContext context) {
           width: 1.5,
         ),
       ),
-      enabledBorder: OutlineInputBorder(
+      enabledBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -216,7 +219,7 @@ ThemeData createLightThemeData(BuildContext context) {
           width: 1.5,
         ),
       ),
-      focusedBorder: OutlineInputBorder(
+      focusedBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -225,7 +228,7 @@ ThemeData createLightThemeData(BuildContext context) {
           width: 2,
         ),
       ),
-      errorBorder: OutlineInputBorder(
+      errorBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -234,7 +237,7 @@ ThemeData createLightThemeData(BuildContext context) {
           width: 1.5,
         ),
       ),
-      focusedErrorBorder: OutlineInputBorder(
+      focusedErrorBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),

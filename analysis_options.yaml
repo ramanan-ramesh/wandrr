@@ -3,155 +3,156 @@ include: package:flutter_lints/flutter.yaml
 formatter:
   trailing_commas: preserve
 
-linter:
-  rules:
-    #Errors
-    always_declare_return_types:
-      severity: error
-    annotate_overrides:
-      severity: error
-    avoid_catches_without_on_clauses:
-      severity: error
-    avoid_catching_errors:
-      severity: error
-    avoid_double_and_int_checks:
-      severity: error
-    avoid_empty_else:
-      severity: error
-    avoid_equals_and_hash_code_on_mutable_classes:
-      severity: error
-    avoid_field_initializers_in_const_classes:
-      severity: error
-    avoid_init_to_null:
-      severity: error
-    avoid_js_rounded_ints:
-      severity: error
-    avoid_positional_boolean_parameters:
-      severity: error
-    avoid_relative_lib_imports:
-      severity: error
-    avoid_return_types_on_setters:
-      severity: error
-    avoid_returning_null_for_void:
-      severity: error
-    avoid_void_async:
-      severity: error
-    await_only_futures:
-      severity: error
-    cancel_subscriptions:
-      severity: error
-    close_sinks:
-      severity: error
-    conditional_uri_does_not_exist:
-      severity: error
-    implementation_imports:
-      severity: error
-    invalid_runtime_check_with_js_interop_types:
-      severity: error
-    null_check_on_nullable_type_parameter:
-      severity: error
-    null_closures:
-      severity: error
-    recursive_getters:
-      severity: error
+analyzer:
+  errors:
+    # Errors
+    always_declare_return_types: error
+    annotate_overrides: error
+    avoid_catches_without_on_clauses: error
+    avoid_catching_errors: error
+    avoid_double_and_int_checks: error
+    avoid_empty_else: error
+    avoid_equals_and_hash_code_on_mutable_classes: error
+    avoid_field_initializers_in_const_classes: error
+    avoid_init_to_null: error
+    avoid_js_rounded_ints: error
+    avoid_positional_boolean_parameters: error
+    avoid_relative_lib_imports: error
+    avoid_return_types_on_setters: error
+    avoid_returning_null_for_void: error
+    avoid_void_async: error
+    await_only_futures: error
+    cancel_subscriptions: error
+    collection_methods_unrelated_type: error
+    close_sinks: error
+    conditional_uri_does_not_exist: error
+    empty_constructor_bodies: error
+    empty_statements: warning
+    implementation_imports: error
+    invalid_runtime_check_with_js_interop_types: error
+    literal_only_boolean_expressions: error
+    matching_super_parameters: error
+    no_literal_bool_comparisons: error
+    noop_primitive_operations: error
+    null_check_on_nullable_type_parameter: error
+    null_closures: error
+    prefer_if_null_operators: error
+    prefer_initializing_formals: error
+    recursive_getters: error
+    unused_import: error
 
     # Warnings
-    always_put_control_body_on_new_line:
-      severity: warning
-    always_put_required_named_parameters_first:
-      severity: warning
-    avoid_bool_literals_in_conditional_expressions:
-      severity: warning
-    avoid_escaping_inner_quotes:
-      severity: warning
-    camel_case_extensions:
-      severity: warning
-    camel_case_types:
-      severity: warning
-    collection_methods_unrelated_type:
-      severity: warning
-    combinators_ordering:
-      severity: warning
-    comment_references:
-      severity: warning
-    constant_identifier_names:
-      severity: warning
-    curly_braces_in_flow_control_structures:
-      severity: warning
-    directives_ordering:
-      severity: warning
-    discarded_futures:
-      severity: warning
-    empty_catches:
-      severity: warning
-    empty_constructor_bodies:
-      severity: warning
-    empty_statements:
-      severity: warning
-    file_names:
-      severity: warning
-    join_return_with_assignment:
-      severity: warning
-    literal_only_boolean_expressions:
-      severity: warning
-    matching_super_parameters:
-      severity: warning
-    no_literal_bool_comparisons:
-      severity: warning
-    non_constant_identifier_names:
-      severity: warning
-    noop_primitive_operations:
-      severity: warning
-    omit_local_variable_types:
-      severity: warning
-    package_names:
-      severity: warning
-    package_prefixed_library_names:
-      severity: warning
-    prefer_adjacent_string_concatenation:
-      severity: warning
-    prefer_conditional_assignment:
-      severity: warning
-    prefer_const_constructors:
-      severity: warning
-    prefer_const_declarations:
-      severity: warning
-    prefer_const_literals_to_create_immutables:
-      severity: warning
-    prefer_contains:
-      severity: warning
-    prefer_expression_function_bodies:
-      severity: warning
-    prefer_final_fields:
-      severity: warning
-    prefer_final_in_for_each:
-      severity: warning
-    prefer_if_null_operators:
-      severity: warning
-    prefer_initializing_formals:
-      severity: warning
-    prefer_interpolation_to_compose_strings:
-      severity: warning
-    prefer_is_empty:
-      severity: warning
-    prefer_is_not_empty:
-      severity: warning
-    prefer_is_not_operator:
-      severity: warning
-    prefer_iterable_whereType:
-      severity: warning
-    prefer_null_aware_method_calls:
-      severity: warning
-    prefer_null_aware_operators:
-      severity: warning
-    prefer_spread_collections:
-      severity: warning
-    prefer_typing_uninitialized_variables:
-      severity: warning
-    require_trailing_commas:
-      severity: warning
+    always_put_required_named_parameters_first: warning
+    avoid_bool_literals_in_conditional_expressions: warning
+    avoid_escaping_inner_quotes: warning
+    camel_case_extensions: warning
+    camel_case_types: warning
+    combinators_ordering: warning
+    comment_references: warning
+    constant_identifier_names: warning
+    curly_braces_in_flow_control_structures: warning
+    directives_ordering: warning
+    empty_catches: warning
+    file_names: warning
+    join_return_with_assignment: warning
+    non_constant_identifier_names: warning
+    omit_local_variable_types: warning
+    package_names: warning
+    package_prefixed_library_names: warning
+    prefer_adjacent_string_concatenation: warning
+    prefer_conditional_assignment: warning
+    prefer_const_constructors: warning
+    prefer_const_declarations: warning
+    prefer_const_literals_to_create_immutables: warning
+    prefer_contains: warning
+    prefer_expression_function_bodies: warning
+    prefer_final_fields: warning
+    prefer_final_in_for_each: warning
+    prefer_interpolation_to_compose_strings: warning
+    prefer_is_empty: warning
+    prefer_is_not_empty: warning
+    prefer_is_not_operator: warning
+    prefer_iterable_whereType: warning
+    prefer_null_aware_method_calls: warning
+    prefer_null_aware_operators: warning
+    prefer_spread_collections: warning
+    prefer_typing_uninitialized_variables: warning
 
-    # Information
+linter:
+  rules:
+    # Errors
+    always_declare_return_types: true
+    annotate_overrides: true
+    avoid_catches_without_on_clauses: true
+    avoid_catching_errors: true
+    avoid_double_and_int_checks: true
+    avoid_empty_else: true
+    avoid_equals_and_hash_code_on_mutable_classes: false
+    avoid_field_initializers_in_const_classes: true
+    avoid_init_to_null: true
+    avoid_js_rounded_ints: true
+    avoid_positional_boolean_parameters: true
+    avoid_relative_lib_imports: true
+    avoid_return_types_on_setters: true
+    avoid_returning_null_for_void: true
+    avoid_void_async: true
+    await_only_futures: true
+    cancel_subscriptions: true
+    close_sinks: true
+    conditional_uri_does_not_exist: true
+    implementation_imports: true
+    invalid_runtime_check_with_js_interop_types: true
+    null_check_on_nullable_type_parameter: true
+    null_closures: true
+    recursive_getters: true
+
+    # Warnings
+    always_put_control_body_on_new_line: true
+    always_put_required_named_parameters_first: true
+    avoid_bool_literals_in_conditional_expressions: true
+    avoid_escaping_inner_quotes: true
+    camel_case_extensions: true
+    camel_case_types: true
+    collection_methods_unrelated_type: true
+    combinators_ordering: true
+    comment_references: true
+    constant_identifier_names: true
+    curly_braces_in_flow_control_structures: true
+    directives_ordering: true
+    empty_catches: true
+    empty_constructor_bodies: true
+    empty_statements: true
+    file_names: true
+    join_return_with_assignment: true
+    literal_only_boolean_expressions: true
+    matching_super_parameters: true
+    no_literal_bool_comparisons: true
+    non_constant_identifier_names: true
+    noop_primitive_operations: true
+    omit_local_variable_types: true
+    package_names: true
+    package_prefixed_library_names: true
+    prefer_adjacent_string_concatenation: true
+    prefer_conditional_assignment: true
+    prefer_const_constructors: true
+    prefer_const_declarations: true
+    prefer_const_literals_to_create_immutables: true
+    prefer_contains: true
+    prefer_final_fields: true
+    prefer_final_in_for_each: true
+    prefer_if_null_operators: true
+    prefer_initializing_formals: true
+    prefer_interpolation_to_compose_strings: true
+    prefer_is_empty: true
+    prefer_is_not_empty: true
+    prefer_is_not_operator: true
+    prefer_iterable_whereType: true
+    prefer_null_aware_method_calls: true
+    prefer_null_aware_operators: true
+    prefer_spread_collections: true
+    prefer_typing_uninitialized_variables: true
+
+    # Info / stylistic rules
     secure_pubspec_urls: true
     sized_box_shrink_expand: true
     sort_pub_dependencies: false

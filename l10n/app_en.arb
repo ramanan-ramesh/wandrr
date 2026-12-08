@@ -32,6 +32,7 @@
   "checkListTitleMustBeAtleast3Characters": "Checklist title must be at least 3 characters",
   "checkOut": "Check-Out",
   "checklists": "Checklists",
+  "clearTime": "Clear Time",
   "checklist": "Checklist",
   "chooseTripThumbnail": "Choose a thumbnail",
   "confirmation": "Confirmation",
@@ -170,5 +171,55 @@
     }
   },
   "upcomingTrips": "Upcoming Trips",
-  "pastTrips": "Past Trips"
+  "pastTrips": "Past Trips",
+  "printTrip": "Print Trip",
+  "documentTitle": "Document Title",
+  "sectionsToInclude": "Include in PDF",
+  "sightsPlaces": "Sights / Places",
+  "transitOptions": "Transit",
+  "includeInterCityTransit": "Inter-city travels",
+  "includeIntraCityTransit": "Intra-city travels",
+  "selectTransits": "Select transits",
+  "allTransitsSelected": "All transits selected",
+  "nTransitsSelected": "{count} transits selected",
+  "@nTransitsSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "generatePdf": "Generate PDF",
+  "generatingPdf": "Generating…",
+  "pdfGenerationFailed": "Failed to generate PDF",
+  "tripCreationFailed": "Something went wrong while creating your trip. Please try again.",
+  "mergeLegs": "Merge legs",
+  "showLegs": "Show legs",
+  "nLegs": "{count} legs",
+  "@nLegs": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tripDataLoading": "Loading trip data…",
+  "noTransitsAvailable": "No transits available",
+  "openTripFirstToPrint": "Open the trip first to print it",
+  "changeThumbnail": "Change thumbnail",
+  "tripStatusActive": "Active",
+  "tripStatusTomorrow": "Tomorrow",
+  "tripStatusInDays": "In {count} days",
+  "@tripStatusInDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "startYourAdventure": "Start your adventure",
+  "noTripsSubtitle": "Plan your first trip and make memories that last a lifetime.",
+  "debt": "Debt",
+  "breakdown": "Breakdown",
+  "noEventsScheduled": "No events scheduled for this day"
 }

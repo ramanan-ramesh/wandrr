@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:wandrr/data/trip/models/location/airport_location_context.dart';
 import 'package:wandrr/data/trip/models/location/geo_location_api_context.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
+import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
@@ -17,6 +18,8 @@ class JourneyPointEditor extends StatelessWidget {
   final bool isDeparture;
   final ValueChanged<LocationFacade?> onLocationChanged;
   final ValueChanged<DateTime> onDateTimeChanged;
+  final String? platform;
+  final ValueChanged<String?> onPlatformChanged;
 
   /// Minimum allowed date time for this point
   /// For departure: this is the previous leg's arrival time (for connecting legs)
@@ -24,11 +27,13 @@ class JourneyPointEditor extends StatelessWidget {
   final DateTime? minDateTime;
 
   const JourneyPointEditor({
-    Key? key,
     required this.transitFacade,
     required this.isDeparture,
     required this.onLocationChanged,
     required this.onDateTimeChanged,
+    required this.platform,
+    required this.onPlatformChanged,
+    Key? key,
     this.minDateTime,
   }) : super(key: key);
 
@@ -46,10 +51,22 @@ class JourneyPointEditor extends StatelessWidget {
     if (isDeparture) {
       // For departure: use minDateTime (previous leg's arrival) if provided,
       // otherwise use trip start date
-      startDateTime = minDateTime ?? tripMetadata.startDate!;
+      final minForPoint = minDateTime ?? tripMetadata.startDate!;
+      startDateTime = location == null
+          ? minForPoint
+          : LocationTimezoneDateTime.decodeUtcToWallClock(
+              storedDateTime: minForPoint,
+              location: location,
+            );
     } else {
       // For arrival: must be at least 1 minute after departure
-      startDateTime = _getStartDateTime(true, tripMetadata.startDate!);
+      final minForPoint = _getStartDateTime(true, tripMetadata.startDate!);
+      startDateTime = location == null
+          ? minForPoint
+          : LocationTimezoneDateTime.decodeUtcToWallClock(
+              storedDateTime: minForPoint,
+              location: location,
+            );
     }
 
     final endDateTime = _getEndDateTime(tripMetadata.endDate!);
@@ -75,7 +92,7 @@ class JourneyPointEditor extends StatelessWidget {
                     ),
               ),
               const SizedBox(width: 4),
-              _createJourneyCityName(color),
+              Flexible(child: _createJourneyCityName(color)),
             ],
           ),
           const SizedBox(height: 12),
@@ -90,13 +107,61 @@ class JourneyPointEditor extends StatelessWidget {
                 ),
           const SizedBox(height: 12),
           _createDateTimeDetails(startDateTime, endDateTime, location),
+          if (location != null && _supportsPlatform()) ...[
+            const SizedBox(height: 12),
+            _buildPlatformField(context),
+          ],
         ],
       ),
     );
   }
 
+  bool _supportsPlatform() {
+    final option = transitFacade.transitOption;
+    return option == TransitOption.bus ||
+        option == TransitOption.flight ||
+        option == TransitOption.train ||
+        option == TransitOption.ferry ||
+        option == TransitOption.cruise ||
+        option == TransitOption.publicTransport;
+  }
+
+  Widget _buildPlatformField(BuildContext context) {
+    final isFlight = transitFacade.transitOption == TransitOption.flight;
+    final platformLabel = isFlight ? 'Terminal' : 'Platform';
+
+    return TextFormField(
+      key: ValueKey(
+          'JourneyPointEditor_Platform_TextField_${isDeparture ? 'Departure' : 'Arrival'}'),
+      scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
+      decoration: InputDecoration(
+        labelText: platformLabel,
+        prefixIcon:
+            Icon(isFlight ? Icons.flight_takeoff_rounded : Icons.train_rounded),
+        filled: true,
+        fillColor: Colors.transparent,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+      ),
+      initialValue: platform,
+      onChanged: onPlatformChanged,
+    );
+  }
+
   Widget _createDateTimeDetails(
       DateTime startDateTime, DateTime endDateTime, LocationFacade? location) {
+    final currentDateTime = isDeparture
+        ? transitFacade.departureDateTime
+        : transitFacade.arrivalDateTime;
+    final displayDateTime = currentDateTime == null
+        ? null
+        : LocationTimezoneDateTime.decodeUtcToWallClock(
+            storedDateTime: currentDateTime,
+            location: location,
+          );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -104,9 +169,7 @@ class JourneyPointEditor extends StatelessWidget {
           dateTimeUpdated: onDateTimeChanged,
           startDateTime: startDateTime,
           endDateTime: endDateTime,
-          currentDateTime: isDeparture
-              ? transitFacade.departureDateTime
-              : transitFacade.arrivalDateTime,
+          currentDateTime: displayDateTime,
         ),
       ],
     );
@@ -154,9 +217,9 @@ class JourneyCityName extends StatelessWidget {
   final Color color;
 
   const JourneyCityName({
-    Key? key,
     required this.cityName,
     required this.color,
+    Key? key,
   }) : super(key: key);
 
   @override

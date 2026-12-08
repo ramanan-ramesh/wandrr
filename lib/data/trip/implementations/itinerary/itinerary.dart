@@ -1,65 +1,23 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:wandrr/data/store/models/change_set.dart';
 import 'package:wandrr/data/store/models/collection_item_change_metadata.dart';
-import 'package:wandrr/data/store/models/collection_item_change_set.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary_plan_data.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 
 import 'itinerary_plan_data_implementation.dart';
 
-class ItineraryModelImplementation implements ItineraryModelEventHandler {
-  @override
-  final String tripId;
-
-  @override
-  final DateTime day;
-
-  @override
-  Iterable<TransitFacade> get transits =>
-      _transits.map((t) => t.clone()).toList()
-        ..sort((a, b) => a.departureDateTime!.compareTo(b.departureDateTime!));
-  final List<TransitFacade> _transits;
-
-  @override
-  LodgingFacade? get checkInLodging => _checkInLodging?.clone();
-  LodgingFacade? _checkInLodging;
-
-  @override
-  set checkInLodging(LodgingFacade? lodging) => _checkInLodging = lodging;
-
-  @override
-  LodgingFacade? get checkOutLodging => _checkOutLodging?.clone();
-  LodgingFacade? _checkOutLodging;
-
-  @override
-  set checkOutLodging(LodgingFacade? lodging) => _checkOutLodging = lodging;
-
-  @override
-  LodgingFacade? get fullDayLodging => _fullDayLodging?.clone();
-  LodgingFacade? _fullDayLodging;
-
-  @override
-  set fullDayLodging(LodgingFacade? lodging) => _fullDayLodging = lodging;
-
-  @override
-  Stream<
-      CollectionItemChangeMetadata<
-          CollectionItemChangeSet<ItineraryPlanData>>> get planDataStream =>
-      _planDataStreamController.stream;
-  final StreamController<
-          CollectionItemChangeMetadata<
-              CollectionItemChangeSet<ItineraryPlanData>>>
-      _planDataStreamController = StreamController.broadcast();
-
-  @override
-  ItineraryPlanData get planData => _planData.clone();
-  ItineraryPlanDataModelImplementation _planData;
-
-  var _shouldListenToPlanDataChanges = true;
+/// Concrete itinerary. Implements the public [ItineraryFacade] read interface.
+///
+/// Mutation methods (transit/lodging writes, plan-data application) are
+/// package-internal: they are only called from `ItineraryCollection` which
+/// stores and manages instances of this type directly.
+class ItineraryModelImplementation implements ItineraryFacade {
+  // ── factory / constructor ─────────────────────────────────────────────────
 
   static ItineraryModelImplementation createInstance({
     required String tripId,
@@ -71,20 +29,18 @@ class ItineraryModelImplementation implements ItineraryModelEventHandler {
     ItineraryPlanDataModelImplementation? planData,
   }) {
     final planDataId = day.itineraryDateFormat;
-    var planDataModelImplementation = planData ??
-        ItineraryPlanDataModelImplementation(
-          tripId: tripId,
-          day: day,
-          id: planDataId,
-          sights: [],
-          notes: [],
-          checkLists: [],
-        );
-
     return ItineraryModelImplementation._(
       tripId: tripId,
       day: day,
-      planData: planDataModelImplementation,
+      planData: planData ??
+          ItineraryPlanDataModelImplementation(
+            tripId: tripId,
+            day: day,
+            id: planDataId,
+            sights: const [],
+            notes: const [],
+            checkLists: const [],
+          ),
       transits: transits.toList(),
       checkInLodging: checkinLodging,
       checkOutLodging: checkoutLodging,
@@ -92,85 +48,129 @@ class ItineraryModelImplementation implements ItineraryModelEventHandler {
     );
   }
 
+  final String tripId;
+
   @override
-  Future dispose() async {
-    await _planDataStreamController.close();
+  final DateTime day;
+
+  // ── transits ──────────────────────────────────────────────────────────────
+
+  @override
+  Iterable<TransitFacade> get transits =>
+      _transits.map((t) => t.clone()).toList()
+        ..sort((a, b) => a.departureDateTime!.compareTo(b.departureDateTime!));
+  final List<TransitFacade> _transits;
+
+  void addTransit(TransitFacade transit) {
+    if (!_transits.any((t) => t.id == transit.id)) {
+      _transits.add(transit);
+    }
   }
 
-  @override
-  String get id => day.toIso8601String();
+  void removeTransit(String transitId) =>
+      _transits.removeWhere((t) => t.id == transitId);
 
-  Future<bool> updatePlanData(ItineraryPlanData planData) async {
-    var didUpdate = false;
-    _shouldListenToPlanDataChanges = false;
-    var leafRepositoryItem =
-        ItineraryPlanDataModelImplementation.fromModelFacade(planData);
-    var planDataBeforeUpdate = _planData.facade;
-    didUpdate = await _planData.documentReference
-        .set(leafRepositoryItem.toJson(), SetOptions(merge: false))
-        .then((value) {
-      return true;
-    }).catchError((error, stackTrace) {
-      return false;
-    });
-    _shouldListenToPlanDataChanges = true;
-    if (didUpdate) {
-      _planData = leafRepositoryItem;
+  // ── lodging ───────────────────────────────────────────────────────────────
+
+  @override
+  LodgingFacade? get checkInLodging => _checkInLodging?.clone();
+  LodgingFacade? _checkInLodging;
+
+  set checkInLodging(LodgingFacade? v) => _checkInLodging = v;
+
+  @override
+  LodgingFacade? get checkOutLodging => _checkOutLodging?.clone();
+  LodgingFacade? _checkOutLodging;
+
+  set checkOutLodging(LodgingFacade? v) => _checkOutLodging = v;
+
+  @override
+  LodgingFacade? get fullDayLodging => _fullDayLodging?.clone();
+  LodgingFacade? _fullDayLodging;
+
+  set fullDayLodging(LodgingFacade? v) => _fullDayLodging = v;
+
+  // ── plan data ─────────────────────────────────────────────────────────────
+
+  @override
+  Stream<CollectionItemChangeMetadata<Changeset<ItineraryPlanData>>>
+      get planDataStream => _planDataStreamController.stream;
+  final StreamController<
+          CollectionItemChangeMetadata<Changeset<ItineraryPlanData>>>
+      _planDataStreamController = StreamController.broadcast();
+
+  @override
+  ItineraryPlanData get planData => _planData.clone();
+  ItineraryPlanDataModelImplementation _planData;
+
+  /// Applies [newPlanData] as the current plan data.
+  ///
+  /// During the collection's initial load [silent] is `true`: the internal
+  /// state is updated but nothing is emitted on [planDataStream].  After the
+  /// collection is fully loaded every call emits on the stream so that
+  /// subscribers can react to incremental changes.
+  ///
+  /// [isFromExplicitAction] distinguishes UI-driven writes from remote syncs.
+  void applyPlanData(
+    ItineraryPlanDataModelImplementation newPlanData, {
+    bool isFromExplicitAction = false,
+    bool silent = false,
+  }) {
+    final before = _planData.facade;
+    _planData = newPlanData;
+    if (!silent) {
       _planDataStreamController.add(CollectionItemChangeMetadata(
-          CollectionItemChangeSet(planDataBeforeUpdate, _planData.facade),
-          isFromExplicitAction: true));
-    }
-    return didUpdate;
-  }
-
-  ItineraryFacade clone() {
-    return ItineraryModelImplementation._(
-      tripId: tripId,
-      day: day,
-      planData: ItineraryPlanDataModelImplementation.fromModelFacade(
-          _planData.facade),
-      transits: _transits.map((e) => e.clone()).toList(),
-      checkInLodging: checkInLodging?.clone(),
-      checkOutLodging: checkOutLodging?.clone(),
-      fullDayLodging: fullDayLodging?.clone(),
-    );
-  }
-
-  @override
-  void addTransit(TransitFacade transitToAdd) {
-    if (!_transits.any((transit) => transit.id == transitToAdd.id)) {
-      _transits.add(transitToAdd);
+          Changeset(before, _planData.facade),
+          isFromExplicitAction: isFromExplicitAction));
     }
   }
 
-  @override
-  void removeTransit(TransitFacade transit) {
-    _transits.removeWhere((t) => t.id == transit.id);
-  }
+  // ── lifecycle ─────────────────────────────────────────────────────────────
+
+  Future<void> dispose() async => _planDataStreamController.close();
+
+  // ── TripEntity / Equatable ────────────────────────────────────────────────
 
   @override
-  List<Object?> get props => [tripId, day, planData, transits, checkInLodging];
+  String get id => day.itineraryDateFormat;
+
+  @override
+  ItineraryFacade clone() => ItineraryModelImplementation._(
+        tripId: tripId,
+        day: day,
+        planData: ItineraryPlanDataModelImplementation.fromModelFacade(
+            _planData.facade),
+        transits: _transits.map((e) => e.clone()).toList(),
+        checkInLodging: _checkInLodging?.clone(),
+        checkOutLodging: _checkOutLodging?.clone(),
+        fullDayLodging: _fullDayLodging?.clone(),
+      );
+
+  @override
+  List<Object?> get props => [
+        tripId,
+        day,
+        planData,
+        transits,
+        checkInLodging,
+        checkOutLodging,
+        fullDayLodging
+      ];
 
   @override
   bool? get stringify => true;
 
   @override
-  bool validate() {
-    return planData.validate() &&
-        !(fullDayLodging != null &&
-            (checkInLodging != null || checkOutLodging != null));
-  }
-
-  void updatePlanDataFromRemote(
-      ItineraryPlanDataModelImplementation planDataModelImplementation) {
-    if (!_shouldListenToPlanDataChanges) {
-      return;
+  Iterable<ItineraryValidationError> getValidationErrors() {
+    final errors = <ItineraryValidationError>[];
+    if (planData.getValidationErrors().isNotEmpty) {
+      errors.add(ItineraryValidationError.planDataInvalid);
     }
-    var planDataBeforeUpdate = _planData.facade;
-    _planData = planDataModelImplementation;
-    _planDataStreamController.add(CollectionItemChangeMetadata(
-        CollectionItemChangeSet(planDataBeforeUpdate, _planData.facade),
-        isFromExplicitAction: false));
+    if (fullDayLodging != null &&
+        (checkInLodging != null || checkOutLodging != null)) {
+      errors.add(ItineraryValidationError.duplicateLodging);
+    }
+    return errors;
   }
 
   ItineraryModelImplementation._({

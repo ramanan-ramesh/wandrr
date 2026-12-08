@@ -1,17 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/itinerary_plan_data_editor_config.dart';
-import 'package:wandrr/blocs/trip_entity_editor/events.dart';
-import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/itinerary/check_list.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary_plan_data.dart';
 import 'package:wandrr/data/trip/models/itinerary/sight.dart';
 import 'package:wandrr/l10n/extension.dart';
-import 'package:wandrr/presentation/app/theming/app_colors.dart';
-import 'package:wandrr/presentation/trip/pages/trip_editor/editor_theme.dart';
+import 'package:wandrr/presentation/app/widgets/bubble_tab_bar.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/editor/checklists.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
-import 'package:wandrr/presentation/trip/widgets/chrome_tab.dart';
 import 'package:wandrr/presentation/trip/widgets/note_editor.dart';
 
 import 'editor/notes.dart';
@@ -28,10 +23,10 @@ class ItineraryPlanDataEditor extends StatefulWidget {
   final ItineraryPlanDataEditorConfig config;
 
   const ItineraryPlanDataEditor({
-    super.key,
     required this.planData,
     required this.onPlanDataUpdated,
     required this.config,
+    super.key,
   });
 
   @override
@@ -41,10 +36,6 @@ class ItineraryPlanDataEditor extends StatefulWidget {
 
 class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
     with SingleTickerProviderStateMixin {
-  static const double _kSpacingSmall = 8.0;
-  static const double _kSpacingMedium = 12.0;
-  static const double _kHeaderIconSize = 26.0;
-
   late final TabController _tabController;
 
   // ---------------------------------------------------------------------------
@@ -59,7 +50,7 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
   late final List<Widget> _tabWidgets;
   bool _tabWidgetsInitialized = false;
 
-  ItineraryPlanData get _planData => widget.planData;
+  ItineraryPlanData get planData => widget.planData;
 
   @override
   void initState() {
@@ -69,10 +60,10 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
     _tabController.addListener(_onTabChanged);
 
     // Snapshot the plan data into stable mutable lists once.
-    // _planData is already a clone so reading its getters here is safe.
-    _stableSights = List<SightFacade>.from(_planData.sights);
-    _stableNotes = _planData.notes.map(Note.new).toList();
-    _stableChecklists = List<CheckListFacade>.from(_planData.checkLists);
+    // planData is already a clone so reading its getters here is safe.
+    _stableSights = List<SightFacade>.from(planData.sights);
+    _stableNotes = planData.notes.map(Note.new).toList();
+    _stableChecklists = List<CheckListFacade>.from(planData.checkLists);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (widget.config is CreateNewItineraryPlanDataComponentConfig) {
@@ -93,46 +84,51 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
   // sees the correct data.
   // ---------------------------------------------------------------------------
   void syncToEntity() {
-    _planData.sights = List<SightFacade>.from(_stableSights);
-    _planData.notes = _stableNotes.map((n) => n.text).toList();
-    _planData.checkLists = List<CheckListFacade>.from(_stableChecklists);
+    planData.sights = List<SightFacade>.from(_stableSights);
+    planData.notes = _stableNotes.map((n) => n.text).toList();
+    planData.checkLists = List<CheckListFacade>.from(_stableChecklists);
   }
 
   /// Validates current editor state against the stable working lists.
   /// Used by the parent to keep the FAB enabled/disabled correctly.
   bool validateCurrentState() {
     final tempPlanData = ItineraryPlanData(
-      tripId: _planData.tripId,
-      day: _planData.day,
-      id: _planData.id,
+      tripId: planData.tripId,
+      day: planData.day,
+      id: planData.id,
       sights: _stableSights,
       notes: _stableNotes.map((n) => n.text).toList(),
       checkLists: _stableChecklists,
     );
-    return tempPlanData.validate();
+    return tempPlanData.getValidationErrors().isEmpty;
+  }
+
+  /// Called by child editors whenever data changes. Syncs the stable working
+  /// lists back to [planData] so the bloc always sees current data for
+  /// validation, then notifies the parent.
+  void _onDataChanged() {
+    syncToEntity();
+    widget.onPlanDataUpdated();
+    // Refresh tab bar so item counts stay up-to-date.
+    setState(() {});
   }
 
   List<Widget> _buildTabWidgets() => [
         ItinerarySightsEditor(
           sights: _stableSights,
-          onSightsChanged: widget.onPlanDataUpdated,
-          onSightTimesChanged: () {
-            widget.onPlanDataUpdated();
-            context.addTripEntityEditorEvent<ItineraryPlanData>(
-              UpdateSightsTimeRange(List<SightFacade>.from(_stableSights)),
-            );
-          },
-          day: _planData.day,
+          onSightsChanged: _onDataChanged,
+          onSightTimesChanged: _onDataChanged,
+          day: planData.day,
           initialExpandedIndex: _getInitialExpandedIndex(PlanDataType.sight),
         ),
         ItineraryNotesEditor(
           stableNotes: _stableNotes,
-          onNotesChanged: (_) => widget.onPlanDataUpdated(),
+          onNotesChanged: (_) => _onDataChanged(),
           initialExpandedIndex: _getInitialExpandedIndex(PlanDataType.note),
         ),
         ItineraryChecklistsEditor(
           checklists: _stableChecklists,
-          onChecklistsChanged: widget.onPlanDataUpdated,
+          onChecklistsChanged: _onDataChanged,
           initialExpandedIndex:
               _getInitialExpandedIndex(PlanDataType.checklist),
         ),
@@ -165,7 +161,7 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
   @override
   void didUpdateWidget(covariant ItineraryPlanDataEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.planData != _planData) {
+    if (oldWidget.planData != planData) {
       setState(() {});
     }
   }
@@ -176,10 +172,10 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildHeader(),
-        const SizedBox(height: _kSpacingMedium),
+        _buildDateHeader(),
+        const SizedBox(height: 8),
         _buildTabBar(),
-        const SizedBox(height: _kSpacingSmall),
+        const SizedBox(height: 6),
         if (_tabWidgetsInitialized)
           IndexedStack(
             index: _tabController.index,
@@ -192,25 +188,42 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
     );
   }
 
-  Widget _buildHeader() {
-    return EditorTheme.createSection(
-      context: context,
+  /// Read-only date header — shows the itinerary day using the app's standard
+  /// text colour (no blue accent) so it matches the rest of the trip editor.
+  Widget _buildDateHeader() {
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final day = planData.day;
+    final dateLabel = '${months[day.month - 1]} ${day.day}, ${day.year}';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
       child: Row(
         children: [
           Icon(
-            Icons.explore_rounded,
-            color: context.isLightTheme ? AppColors.info : AppColors.infoLight,
-            size: _kHeaderIconSize,
+            Icons.calendar_today_rounded,
+            size: 16,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
-          const SizedBox(width: _kSpacingMedium),
-          Expanded(
-            child: Text(
-              '${context.localizations.itinerary} - '
-              '${_planData.day.day}/${_planData.day.month}/${_planData.day.year}',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
+          const SizedBox(width: 8),
+          Text(
+            dateLabel,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
           ),
         ],
       ),
@@ -218,13 +231,34 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
   }
 
   Widget _buildTabBar() {
-    return ChromeTabBar(
-      iconsAndTitles: {
-        Icons.place_outlined: 'Places',
-        Icons.note_outlined: 'Notes',
-        Icons.checklist_outlined: 'Checklists',
-      },
-      tabController: _tabController,
+    // Show counts next to tab labels so users know how many items exist per tab.
+    // Format: "Places (3)" — only shown when the list is non-empty.
+    String countedLabel(String base, int count) =>
+        count > 0 ? '$base ($count)' : base;
+
+    return BubbleTabBar(
+      controller: _tabController,
+      showLabels: true,
+      height: 46,
+      tabs: [
+        BubbleTabData(
+          icon: Icons.place_outlined,
+          semanticLabel: context.localizations.places,
+          label:
+              countedLabel(context.localizations.places, _stableSights.length),
+        ),
+        BubbleTabData(
+          icon: Icons.note_outlined,
+          semanticLabel: context.localizations.notes,
+          label: countedLabel(context.localizations.notes, _stableNotes.length),
+        ),
+        BubbleTabData(
+          icon: Icons.checklist_outlined,
+          semanticLabel: context.localizations.checklists,
+          label: countedLabel(
+              context.localizations.checklists, _stableChecklists.length),
+        ),
+      ],
     );
   }
 
@@ -256,7 +290,7 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
       case PlanDataType.sight:
         _stableSights.add(SightFacade.newEntry(
           tripId: tripMetadata.id!,
-          day: _planData.day,
+          day: planData.day,
           defaultCurrency: tripMetadata.budget.currency,
           contributors: tripMetadata.contributors,
         ));
@@ -265,7 +299,7 @@ class ItineraryPlanDataEditorState extends State<ItineraryPlanDataEditor>
       case PlanDataType.checklist:
         _stableChecklists.add(CheckListFacade.newUiEntry(
           tripId: tripMetadata.id!,
-          items: [],
+          items: const [],
         ));
     }
   }

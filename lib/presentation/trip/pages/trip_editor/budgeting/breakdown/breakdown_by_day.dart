@@ -1,9 +1,13 @@
+// ignore_for_file: unused_import
+
 import 'package:flutter/material.dart';
 import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/widgets/text.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
+import 'package:wandrr/presentation/trip/widgets/shimmer_placeholder.dart';
 
 class BreakdownByDayChart extends StatefulWidget {
   const BreakdownByDayChart({super.key});
@@ -14,33 +18,35 @@ class BreakdownByDayChart extends StatefulWidget {
 
 class _BreakdownByDayChartState extends State<BreakdownByDayChart>
     with AutomaticKeepAliveClientMixin {
-  late final Future<Map<DateTime, double>> _dataFuture;
+  late Future<Map<DateTime, double>> _dataFuture;
+  String? _activeTripId;
 
   // UI constants
-  static const double _kMinHeight = 300;
-  static const double _kMaxHeight = 500;
   static const double _kCardPadding = 8.0;
   static const double _kOuterPadding = 20.0;
-  static const double _kTitleFontSize = 16.0;
 
   @override
   bool get wantKeepAlive => true;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     final activeTrip = context.activeTrip;
-    _dataFuture = activeTrip.budgetingModule.retrieveTotalExpensePerDay(
-      activeTrip.tripMetadata.startDate!,
-      activeTrip.tripMetadata.endDate!,
-    );
+    final activeTripId = activeTrip.tripMetadata.id;
+    if (_activeTripId != activeTripId) {
+      _activeTripId = activeTripId;
+      _dataFuture = context.budgetingService.groupExpensePerDay(
+        activeTrip.tripMetadata.startDate!,
+        activeTrip.tripMetadata.endDate!,
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
     final activeTrip = context.activeTrip;
-    final budgetingModule = activeTrip.budgetingModule;
+    final budgetingService = context.budgetingService;
     final tripMetadata = activeTrip.tripMetadata;
     final budgetCurrency = tripMetadata.budget.currency;
 
@@ -49,12 +55,27 @@ class _BreakdownByDayChartState extends State<BreakdownByDayChart>
       builder: (context, snapshot) {
         final isDone = snapshot.connectionState == ConnectionState.done;
         final data = snapshot.data;
+
+        // Shimmer skeleton while data loads — Column avoids a nested scroller
         if (!isDone) {
-          return const Center(child: CircularProgressIndicator());
+          return Column(
+            children: List.generate(
+              4,
+              (i) => Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: _kOuterPadding, vertical: _kOuterPadding / 2),
+                child: ShimmerPlaceholder(
+                  height: 80,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+            ),
+          );
         }
+
         if (data == null ||
             data.isEmpty ||
-            budgetingModule.totalExpenditure == 0) {
+            budgetingService.totalExpenditure == 0) {
           return Center(
             child: PlatformTextElements.createSubHeader(
               context: context,
@@ -67,13 +88,12 @@ class _BreakdownByDayChartState extends State<BreakdownByDayChart>
         final totalExpense = data.values.fold<double>(0, (a, b) => a + b);
         final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
-        final indicators =
+        final items =
             data.entries.where((e) => e.value > 0).map((dailyExpense) {
           final percentage =
               totalExpense == 0 ? 0.0 : dailyExpense.value / totalExpense;
           final dateLabel = dailyExpense.key.dayDateMonthFormat;
 
-          // Use theme colors for better visual appeal
           final cardColor =
               Theme.of(context).colorScheme.surfaceContainerHighest;
           final textColor = Theme.of(context).colorScheme.onSurface;
@@ -98,10 +118,7 @@ class _BreakdownByDayChartState extends State<BreakdownByDayChart>
                   borderRadius: BorderRadius.circular(16),
                   gradient: LinearGradient(
                     colors: isDarkMode
-                        ? [
-                            cardColor,
-                            cardColor.withValues(alpha: 0.95),
-                          ]
+                        ? [cardColor, cardColor.withValues(alpha: 0.95)]
                         : [
                             cardColor.withValues(alpha: 0.9),
                             cardColor.withValues(alpha: 0.95),
@@ -121,62 +138,49 @@ class _BreakdownByDayChartState extends State<BreakdownByDayChart>
                         children: [
                           Row(
                             children: [
-                              Icon(
-                                Icons.calendar_today_rounded,
-                                color: accentColor,
-                                size: 20,
-                              ),
+                              Icon(Icons.calendar_today_rounded,
+                                  color: accentColor, size: 20),
                               const SizedBox(width: 8),
                               Text(
                                 dateLabel,
-                                style: TextStyle(
-                                  fontSize: _kTitleFontSize,
-                                  fontWeight: FontWeight.bold,
-                                  color: textColor,
-                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(color: textColor),
                               ),
                             ],
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
+                                horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
                               color: accentColor.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
-                              activeTrip.budgetingModule.formatCurrency(
+                              budgetingService.formatCurrency(
                                 Money(
                                     currency: budgetCurrency,
                                     amount: dailyExpense.value),
                               ),
-                              style: TextStyle(
-                                color: accentColor,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelLarge
+                                  ?.copyWith(color: accentColor),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: percentage,
-                                minHeight: 8,
-                                backgroundColor: progressBgColor,
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(accentColor),
-                              ),
-                            ),
-                          ),
-                        ],
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: percentage,
+                          minHeight: 8,
+                          backgroundColor: progressBgColor,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(accentColor),
+                        ),
                       ),
                     ],
                   ),
@@ -186,11 +190,9 @@ class _BreakdownByDayChartState extends State<BreakdownByDayChart>
           );
         }).toList();
 
-        return ConstrainedBox(
-          constraints: const BoxConstraints(
-              minHeight: _kMinHeight, maxHeight: _kMaxHeight),
-          child: ListView(children: indicators),
-        );
+        // Column instead of ListView — no independent scroller,
+        // parent SingleChildScrollView handles all scrolling.
+        return Column(children: items);
       },
     );
   }

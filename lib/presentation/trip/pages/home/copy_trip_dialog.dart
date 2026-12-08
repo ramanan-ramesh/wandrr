@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
 import 'package:wandrr/l10n/extension.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/trip_details/trip_contributors_section.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
 import 'package:wandrr/presentation/trip/widgets/money_edit_field.dart';
@@ -13,7 +13,7 @@ import 'package:wandrr/presentation/trip/widgets/unified_trip_dialog.dart';
 class CopyTripDialog extends StatefulWidget {
   final TripMetadataFacade sourceTrip;
 
-  const CopyTripDialog({Key? key, required this.sourceTrip}) : super(key: key);
+  const CopyTripDialog({required this.sourceTrip, Key? key}) : super(key: key);
 
   @override
   State<CopyTripDialog> createState() => _CopyTripDialogState();
@@ -86,6 +86,7 @@ class _CopyTripDialogState extends State<CopyTripDialog> {
           children: [
             TextFormField(
               controller: _nameController,
+              scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
               decoration: InputDecoration(
                 labelText: context.localizations.tripName,
               ),

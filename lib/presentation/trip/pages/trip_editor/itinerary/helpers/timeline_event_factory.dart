@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:lat_lng_to_timezone/lat_lng_to_timezone.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/blocs/trip/itinerary_plan_data_editor_config.dart';
-import 'package:wandrr/data/app/repository_extensions.dart';
-import 'package:wandrr/data/trip/models/datetime_extensions.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary_plan_data.dart';
 import 'package:wandrr/data/trip/models/itinerary/sight.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
+import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
-import 'package:wandrr/data/trip/models/services/transit_journey_service.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/transit_journey.dart';
+import 'package:wandrr/data/trip/services/transit_journey_service.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/helpers/timeline_event_formatter.dart';
@@ -32,7 +30,7 @@ class TimelineEventFactory {
 
   /// Collects all timeline events for the given itinerary
   List<TimelineEvent> collectTimelineEvents(ItineraryFacade itinerary) {
-    final List<TimelineEvent> timelineEvents = [];
+    final timelineEvents = <TimelineEvent>[];
     timelineEvents.addAll(_createLodgingEvents(itinerary));
     timelineEvents.addAll(_createTransitEvents(itinerary.transits));
     timelineEvents.addAll(_createTimedSightEvents(itinerary.planData.sights));
@@ -64,8 +62,7 @@ class TimelineEventFactory {
     if (checkout != null) {
       yield TimelineEvent<LodgingFacade>(
         time: checkout.checkoutDateTime!,
-        title:
-            '${localizations.checkOut} • ${checkout.checkoutDateTime!.hourMinuteAmPmFormat}',
+        title: localizations.checkOut,
         subtitle: _formatter.getLodgingLocationDetail(checkout),
         icon: Icons.logout,
         iconColor: AppColors.warning,
@@ -79,8 +76,7 @@ class TimelineEventFactory {
     if (checkin != null) {
       yield TimelineEvent<LodgingFacade>(
         time: checkin.checkinDateTime!,
-        title:
-            '${localizations.checkIn} • ${checkin.checkinDateTime!.hourMinuteAmPmFormat}',
+        title: localizations.checkIn,
         subtitle: _formatter.getLodgingLocationDetail(checkin),
         icon: Icons.login,
         iconColor: AppColors.success,
@@ -121,7 +117,9 @@ class TimelineEventFactory {
     // Process journey transits (grouped and sorted)
     for (final entry in journeyTransits.entries) {
       final journey = journeyService.getJourney(entry.key);
-      if (journey == null) continue;
+      if (journey == null) {
+        continue;
+      }
 
       // Filter to only legs that appear on this itinerary day
       final legsOnThisDay = entry.value.toList()
@@ -155,37 +153,94 @@ class TimelineEventFactory {
           );
         }
 
+        // Detect multi-day legs (departure and arrival on different calendar days)
+        final dep = leg.departureDateTime;
+        final arr = leg.arrivalDateTime;
+        final isMultiDay = dep != null &&
+            arr != null &&
+            !_isSameDayInLocation(
+              dep,
+              arr,
+              transitLocation: leg.departureLocation,
+              comparisonLocation: leg.arrivalLocation,
+            );
+
+        // For a multi-day leg showing on the departure day: departure-day view.
+        // For a multi-day leg showing on the arrival day: arrival-day view.
+        // The leg appears on this itinerary day either via its departure or arrival.
+        final isDepartureDayView = dep == null ||
+            LocationTimezoneDateTime.isOnSameDay(
+              storedDateTime: dep,
+              day: itineraryDay,
+              location: leg.departureLocation,
+            );
+
         yield _createConnectedTransitEvent(
           transit: leg,
           position: position,
           journeyId: entry.key,
           layoverDuration: layoverDuration,
           journey: journey,
+          isMultiDay: isMultiDay,
+          isDepartureDayView: isDepartureDayView,
         );
       }
     }
   }
 
-  /// Creates a single transit event (standalone)
-  TimelineEvent<TransitFacade> _createSingleTransitEvent(
+  /// Creates a single transit event (standalone).
+  ///
+  /// Uses [TransitJourneyTimelineEvent] with [TravelLegConnectionPosition.standalone]
+  /// so the card renders the same "Depart from X / Arrive at Y on time" layout
+  /// as multi-leg journey cards — keeping the timeline visually consistent.
+  TransitJourneyTimelineEvent _createSingleTransitEvent(
     TransitFacade transit,
     TravelLegConnectionPosition position,
   ) {
     final metadata = context.getTransitOptionMetadata(transit.transitOption);
 
-    final transitEventData = _formatter.getTransitEventData(
-      transit: transit,
-      itineraryDay: itineraryDay,
-      isBigLayout: context.isBigLayout,
+    final dep = transit.departureDateTime;
+    final arr = transit.arrivalDateTime;
+
+    // Determine whether this is a multi-day leg and which day we're viewing.
+    final isMultiDay = dep != null &&
+        arr != null &&
+        !_isSameDayInLocation(
+          dep,
+          arr,
+          transitLocation: transit.departureLocation,
+          comparisonLocation: transit.arrivalLocation,
+        );
+    final isDepartureDayView = dep == null ||
+        LocationTimezoneDateTime.isOnSameDay(
+          storedDateTime: dep,
+          day: itineraryDay,
+          location: transit.departureLocation,
+        );
+
+    final depLocation = transit.departureLocation?.toString() ?? '?';
+    final arrLocation = transit.arrivalLocation?.toString() ?? '?';
+
+    // Wrap the single transit in a minimal journey so _ConnectedTransitCard
+    // can access journey metadata (e.g. for layover logic — always null here).
+    final syntheticJourney = TransitJourneyFacade(
+      journeyId: transit.id ?? '',
+      tripId: transit.tripId,
+      unsortedLegs: [transit],
     );
 
-    return TimelineEvent<TransitFacade>(
-      time: transitEventData.eventTime,
-      title: transitEventData.title,
+    return TransitJourneyTimelineEvent(
+      time: dep ?? DateTime.now(),
+      title: '$depLocation → $arrLocation',
       subtitle: _formatter.getTransitOperatorInfo(transit),
       icon: metadata.icon,
       iconColor: AppColors.info,
       data: transit,
+      journeyId: transit.id ?? '',
+      position: position, // TravelLegConnectionPosition.standalone
+      journey: syntheticJourney,
+      isMultiDay: isMultiDay,
+      isDepartureDayView: isDepartureDayView,
       notes: transit.notes,
       confirmationId: transit.confirmationId,
     );
@@ -198,20 +253,29 @@ class TimelineEventFactory {
     required String journeyId,
     required TransitJourneyFacade journey,
     String? layoverDuration,
+    bool isMultiDay = false,
+    bool isDepartureDayView = true,
   }) {
     final metadata = context.getTransitOptionMetadata(transit.transitOption);
 
-    // Use city names for compact display
-    final depCity = _getCityName(transit.departureLocation);
-    final arrCity = _getCityName(transit.arrivalLocation);
-    final title = '$depCity → $arrCity';
+    final depLocation = transit.departureLocation?.toString() ?? '?';
+    final arrLocation = transit.arrivalLocation?.toString() ?? '?';
 
-    // Format time range
-    final depTime = transit.departureDateTime?.hourMinuteAmPmFormat ?? '--:--';
-    final arrTime = transit.arrivalDateTime?.hourMinuteAmPmFormat ?? '--:--';
-    final operatorInfo = _formatter.getTransitOperatorInfo(transit);
-    final subtitle =
-        '$depTime → $arrTime${operatorInfo.isNotEmpty ? ' • $operatorInfo' : ''}';
+    String title;
+    String subtitle;
+
+    if (isMultiDay) {
+      if (isDepartureDayView) {
+        title = '$depLocation → $arrLocation';
+        subtitle = _formatter.getTransitOperatorInfo(transit);
+      } else {
+        title = '$depLocation → $arrLocation';
+        subtitle = _formatter.getTransitOperatorInfo(transit);
+      }
+    } else {
+      title = '$depLocation → $arrLocation';
+      subtitle = _formatter.getTransitOperatorInfo(transit);
+    }
 
     return TransitJourneyTimelineEvent(
       time: transit.departureDateTime ?? DateTime.now(),
@@ -224,30 +288,41 @@ class TimelineEventFactory {
       position: position,
       layoverDuration: layoverDuration,
       journey: journey,
+      isMultiDay: isMultiDay,
+      isDepartureDayView: isDepartureDayView,
       notes: transit.notes,
       confirmationId: transit.confirmationId,
     );
   }
 
-  /// Get city name from location, preferring city over full name
-  String _getCityName(dynamic location) {
-    if (location == null) return '?';
-    if (location is LocationFacade) {
-      // Try to get city first, then name from context
-      final city = location.context.city;
-      if (city != null && city.isNotEmpty) return city;
-      final name = location.context.name;
-      if (name.isNotEmpty) return name;
-      return '?';
-    }
-    return '?';
+  bool _isSameDayInLocation(
+    DateTime first,
+    DateTime second, {
+    required LocationFacade? transitLocation,
+    required LocationFacade? comparisonLocation,
+  }) {
+    final firstWallClock = LocationTimezoneDateTime.decodeUtcToWallClock(
+      storedDateTime: first,
+      location: transitLocation,
+    );
+    final secondWallClock = LocationTimezoneDateTime.decodeUtcToWallClock(
+      storedDateTime: second,
+      location: comparisonLocation,
+    );
+    return firstWallClock.year == secondWallClock.year &&
+        firstWallClock.month == secondWallClock.month &&
+        firstWallClock.day == secondWallClock.day;
   }
 
   /// Calculate layover duration string
   String? _calculateLayoverString(DateTime? arrival, DateTime? departure) {
-    if (arrival == null || departure == null) return null;
+    if (arrival == null || departure == null) {
+      return null;
+    }
     final duration = departure.difference(arrival);
-    if (duration.isNegative) return null;
+    if (duration.isNegative) {
+      return null;
+    }
     final hours = duration.inHours;
     final minutes = duration.inMinutes % 60;
     if (hours > 0 && minutes > 0) {
@@ -270,17 +345,11 @@ class TimelineEventFactory {
         continue;
       }
 
-      String dateTimeDetails;
-      if (sight.location != null) {
-        var timezoneString = latLngToTimezoneString(
-            sight.location!.latitude, sight.location!.longitude);
-        dateTimeDetails = '${visitTime.hourMinuteAmPmFormat} ($timezoneString)';
-      } else {
-        dateTimeDetails = visitTime.hourMinuteAmPmFormat;
-      }
       yield TimelineEvent<SightFacade>(
         time: visitTime,
-        title: '${sight.name} • $dateTimeDetails',
+        title: sight.name.isNotEmpty
+            ? sight.name
+            : (sight.location?.context.name ?? ''),
         subtitle: _formatter.getSightSubtitle(sight),
         icon: Icons.place_rounded,
         iconColor: AppColors.brandAccent,

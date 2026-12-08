@@ -4,12 +4,11 @@ import 'package:wandrr/asset_manager/assets.gen.dart';
 import 'package:wandrr/blocs/app/bloc.dart';
 import 'package:wandrr/blocs/app/events.dart';
 import 'package:wandrr/blocs/app/states.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
-import 'package:wandrr/data/auth/models/auth_type.dart';
 import 'package:wandrr/data/auth/models/status.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/widgets/button.dart';
 import 'package:wandrr/presentation/app/widgets/text.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -45,7 +44,7 @@ class _LoginPageState extends State<LoginPage>
     return Center(
       child: SingleChildScrollView(
         child: Padding(
-          padding: EdgeInsets.all(16.0),
+          padding: const EdgeInsets.all(16.0),
           child: Card(
             child: FocusTraversalGroup(
               policy: OrderedTraversalPolicy(),
@@ -91,10 +90,9 @@ class _LoginPageState extends State<LoginPage>
 
   Widget _createSubmitButton(BuildContext context) {
     return _AuthStateObserver(
-      onAuthStateChangeBuilder: (state, canEnableFormElement) =>
+      onAuthStateChangeBuilder: (state, {required bool canEnableFormElement}) =>
           PlatformSubmitterFAB.form(
         key: const Key('login_submit_button'),
-        child: Icon(Icons.login_rounded),
         formState: _formKey,
         isEnabledInitially: canEnableFormElement,
         validationSuccessCallback: () {
@@ -106,6 +104,7 @@ class _LoginPageState extends State<LoginPage>
               password: password,
               shouldRegister: _tabController.index == 1));
         },
+        child: const Icon(Icons.login_rounded),
       ),
     );
   }
@@ -118,23 +117,22 @@ class _LoginPageState extends State<LoginPage>
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 16.0),
-          _createAlternateAuthProviderButton(
-              AuthenticationType.google, Assets.images.googleLogo, context),
+          _createAlternateAuthProviderButton(Assets.images.googleLogo, context),
         ],
       );
 
-  Widget _createAlternateAuthProviderButton(AuthenticationType thirdParty,
+  Widget _createAlternateAuthProviderButton(
           AssetGenImage thirdPartyLogoAsset, BuildContext context) =>
       _AuthStateObserver(
-        onAuthStateChangeBuilder: (state, canEnableFormElement) => Material(
+        onAuthStateChangeBuilder:
+            (state, {required bool canEnableFormElement}) => Material(
           shape: const CircleBorder(),
           clipBehavior: Clip.hardEdge,
           color: Colors.transparent,
           child: InkWell(
             onTap: canEnableFormElement
                 ? () {
-                    context.addAuthenticationEvent(
-                        AuthenticateWithThirdParty(thirdParty));
+                    context.addAuthenticationEvent(AuthenticateWithGoogle());
                   }
                 : null,
             child: Ink.image(
@@ -195,7 +193,7 @@ class _EmailVerificationStatusMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _AuthStateObserver(
-      onAuthStateChangeBuilder: (state, canEnableFormElement) {
+      onAuthStateChangeBuilder: (state, {required bool canEnableFormElement}) {
         if (state is AuthStateChanged &&
             (state.authStatus == AuthStatus.verificationPending ||
                 state.authStatus == AuthStatus.verificationResent)) {
@@ -210,7 +208,7 @@ class _EmailVerificationStatusMessage extends StatelessWidget {
             ),
           );
         }
-        return SizedBox.shrink();
+        return const SizedBox.shrink();
       },
     );
   }
@@ -226,7 +224,7 @@ class _ResendVerificationMailButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _AuthStateObserver(
-      onAuthStateChangeBuilder: (state, canEnableFormElement) {
+      onAuthStateChangeBuilder: (state, {required bool canEnableFormElement}) {
         var isVisible = state is AuthStateChanged &&
             (state.authStatus == AuthStatus.verificationPending ||
                 state.authStatus == AuthStatus.verificationResent);
@@ -272,7 +270,8 @@ class _UserNameFieldState extends State<_UserNameField> {
             _errorText = null;
           }
         },
-        onAuthStateChangeBuilder: (state, canEnableFormElement) =>
+        onAuthStateChangeBuilder: (state,
+                {required bool canEnableFormElement}) =>
             PlatformTextElements.createUsernameFormField(
           key: const Key('username_field'),
           context: context,
@@ -340,14 +339,15 @@ class _PasswordFieldState extends State<_PasswordField> {
             _errorText = null;
           }
         },
-        onAuthStateChangeBuilder: (state, canEnableFormElement) =>
-            TextFormField(
+        onAuthStateChangeBuilder:
+            (state, {required bool canEnableFormElement}) => TextFormField(
           key: const Key('password_field'),
           readOnly: !canEnableFormElement,
           focusNode: focusNode,
           controller: widget.controller,
           obscureText: _obscurePassword,
           textInputAction: widget.textInputAction,
+          scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
           onChanged: (password) {
             if (_errorText != null) {
               setState(() {
@@ -395,8 +395,8 @@ class _PasswordFieldState extends State<_PasswordField> {
 
 class _AuthStateObserver extends StatelessWidget {
   final void Function(AuthStateChanged state)? onAuthStateChangeListener;
-  final Widget Function(MasterPageState state, bool canEnableFormElement)
-      onAuthStateChangeBuilder;
+  final Widget Function(MasterPageState state,
+      {required bool canEnableFormElement}) onAuthStateChangeBuilder;
 
   const _AuthStateObserver({
     required this.onAuthStateChangeBuilder,
@@ -415,7 +415,8 @@ class _AuthStateObserver extends StatelessWidget {
           var canEnable = !(state is AuthStateChanged &&
               (state.authStatus == AuthStatus.authenticating ||
                   state.authStatus == AuthStatus.loggedIn));
-          return onAuthStateChangeBuilder(state, canEnable);
+          return onAuthStateChangeBuilder(state,
+              canEnableFormElement: canEnable);
         },
         buildWhen: (previousState, currentState) =>
             currentState is AuthStateChanged,

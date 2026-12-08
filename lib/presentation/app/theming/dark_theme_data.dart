@@ -1,20 +1,25 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import 'app_typography.dart';
 import 'constants.dart';
 
 ThemeData createDarkThemeData(BuildContext context) {
+  final textTheme = AppTypography.textTheme(AppColors.darkColorScheme);
   return ThemeData(
     brightness: Brightness.dark,
     visualDensity: VisualDensity.adaptivePlatformDensity,
     colorScheme: AppColors.darkColorScheme,
+    textTheme: textTheme,
+    primaryTextTheme: textTheme,
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStateProperty.all(AppColors.brandPrimaryLight),
       trackColor: WidgetStateProperty.all(AppColors.neutral700),
     ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
-        backgroundColor: WidgetStatePropertyAll(AppColors.brandPrimaryLight),
+        backgroundColor:
+            const WidgetStatePropertyAll(AppColors.brandPrimaryLight),
         foregroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.disabled)) {
             return AppColors.neutral100; // More pronounced for disabled
@@ -38,11 +43,17 @@ ThemeData createDarkThemeData(BuildContext context) {
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.darkSurface,
       elevation: 8,
+      titleTextStyle: textTheme.titleLarge?.copyWith(
+        color: Colors.white,
+      ),
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
+        color: AppColors.neutral100,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(ThemeConstants.cardBorderRadius),
       ),
     ),
-    bottomSheetTheme: BottomSheetThemeData(
+    bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: AppColors.darkSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
@@ -63,22 +74,20 @@ ThemeData createDarkThemeData(BuildContext context) {
       selectedColor: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
+        side: const BorderSide(
           color: AppColors.brandPrimaryLight,
           width: 2.0,
         ),
       ),
     ),
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: AppColors.darkSurfaceHeader,
       // More pronounced, lighter dark shade
       foregroundColor: Colors.white,
       elevation: 6,
-      iconTheme: IconThemeData(color: Colors.white),
-      titleTextStyle: TextStyle(
+      iconTheme: const IconThemeData(color: Colors.white),
+      titleTextStyle: textTheme.titleLarge?.copyWith(
         color: Colors.white,
-        fontWeight: FontWeight.bold,
-        fontSize: 20,
       ),
     ),
     cardTheme: CardThemeData(
@@ -88,7 +97,7 @@ ThemeData createDarkThemeData(BuildContext context) {
       elevation: 10,
       // Match light theme elevation
       shadowColor: AppColors.withOpacity(Colors.black, 0.5),
-      shape: RoundedRectangleBorder(
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius),
         ),
@@ -106,9 +115,10 @@ ThemeData createDarkThemeData(BuildContext context) {
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
-        iconColor: WidgetStatePropertyAll(AppColors.brandSecondary),
-        backgroundColor: WidgetStatePropertyAll(AppColors.brandPrimaryLight),
-        foregroundColor: WidgetStatePropertyAll(AppColors.brandSecondary),
+        iconColor: const WidgetStatePropertyAll(AppColors.brandSecondary),
+        backgroundColor:
+            const WidgetStatePropertyAll(AppColors.brandPrimaryLight),
+        foregroundColor: const WidgetStatePropertyAll(AppColors.brandSecondary),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -131,22 +141,19 @@ ThemeData createDarkThemeData(BuildContext context) {
     tabBarTheme: TabBarThemeData(
       indicator: BoxDecoration(
         borderRadius: BorderRadius.circular(ThemeConstants.tabIndicatorRadius),
-        gradient: LinearGradient(
+        gradient: const LinearGradient(
           colors: [AppColors.brandPrimaryLight, AppColors.brandAccent],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
       ),
       indicatorSize: TabBarIndicatorSize.tab,
-      labelStyle: const TextStyle(
-        inherit: true,
-        fontWeight: FontWeight.w600,
-        fontSize: 16,
+      labelStyle: textTheme.titleSmall?.copyWith(
+        color: AppColors.brandSecondary,
       ),
-      unselectedLabelStyle: const TextStyle(
-        inherit: true,
+      unselectedLabelStyle: textTheme.titleSmall?.copyWith(
         fontWeight: FontWeight.w500,
-        fontSize: 16,
+        color: AppColors.neutral400,
       ),
       indicatorColor: Colors.transparent,
       labelColor: AppColors.brandSecondary,
@@ -160,8 +167,8 @@ ThemeData createDarkThemeData(BuildContext context) {
     ),
     dropdownMenuTheme: DropdownMenuThemeData(
       menuStyle: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(AppColors.darkSurface),
-        elevation: WidgetStatePropertyAll(8),
+        backgroundColor: const WidgetStatePropertyAll(AppColors.darkSurface),
+        elevation: const WidgetStatePropertyAll(8),
         shape: WidgetStatePropertyAll(
           RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -171,17 +178,17 @@ ThemeData createDarkThemeData(BuildContext context) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      hintStyle: TextStyle(
+      hintStyle: textTheme.bodyMedium?.copyWith(
         fontStyle: FontStyle.italic,
         color: AppColors.neutral500,
       ),
       filled: true,
       fillColor: AppColors.darkSurfaceVariant,
-      floatingLabelStyle: TextStyle(
+      floatingLabelStyle: textTheme.bodyMedium?.copyWith(
         color: Colors.white,
         fontWeight: FontWeight.w600,
       ),
-      border: OutlineInputBorder(
+      border: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -190,7 +197,7 @@ ThemeData createDarkThemeData(BuildContext context) {
           width: 1.5,
         ),
       ),
-      enabledBorder: OutlineInputBorder(
+      enabledBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -199,7 +206,7 @@ ThemeData createDarkThemeData(BuildContext context) {
           width: 1.5,
         ),
       ),
-      focusedBorder: OutlineInputBorder(
+      focusedBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -208,7 +215,7 @@ ThemeData createDarkThemeData(BuildContext context) {
           width: 2,
         ),
       ),
-      errorBorder: OutlineInputBorder(
+      errorBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),
@@ -217,7 +224,7 @@ ThemeData createDarkThemeData(BuildContext context) {
           width: 1.5,
         ),
       ),
-      focusedErrorBorder: OutlineInputBorder(
+      focusedErrorBorder: const OutlineInputBorder(
         borderRadius: BorderRadius.all(
           Radius.circular(ThemeConstants.cardBorderRadius / 2),
         ),

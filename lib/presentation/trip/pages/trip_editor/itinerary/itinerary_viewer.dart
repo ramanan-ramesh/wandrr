@@ -10,17 +10,16 @@ import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/helpers/tim
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/helpers/timeline_rebuild_helper.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/helpers/timeline_theme_helper.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/transit_journey_timeline_event.dart';
-import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/viewer/checklists.dart';
-import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/viewer/notes.dart';
-import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/viewer/sights.dart';
+import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/viewer/animated_list_item.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/widgets/timeline_item.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/itinerary/widgets/transit_journey_timeline_item.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
-import 'package:wandrr/presentation/trip/widgets/chrome_tab.dart';
+import 'package:wandrr/presentation/trip/widgets/shimmer_placeholder.dart';
 
 import 'timeline_event.dart';
 
-/// Main widget for displaying and managing the itinerary for a specific day
+/// Timeline-only view for a specific itinerary day.
+/// Tab management is handled by `ItineraryNavigator`.
 class ItineraryViewer extends StatefulWidget {
   final DateTime itineraryDay;
 
@@ -30,22 +29,13 @@ class ItineraryViewer extends StatefulWidget {
   State<ItineraryViewer> createState() => _ItineraryViewerState();
 }
 
-class _ItineraryViewerState extends State<ItineraryViewer>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+class _ItineraryViewerState extends State<ItineraryViewer> {
   late TimelineRebuildHelper _rebuildHelper;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
     _rebuildHelper = TimelineRebuildHelper(widget.itineraryDay);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
   }
 
   @override
@@ -71,75 +61,105 @@ class _ItineraryViewerState extends State<ItineraryViewer>
         );
         final timelineEvents = eventFactory.collectTimelineEvents(itinerary);
 
-        return Column(
-          children: [
-            _buildTabIndicators(),
-            Expanded(
-              child: ColoredBox(
-                color: context.isLightTheme
-                    ? Colors.white
-                    : AppColors.darkSurfaceVariant,
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildTimeline(timelineEvents),
-                    ItineraryNotesViewer(day: widget.itineraryDay),
-                    ItineraryChecklistTab(
-                      onChanged: () {},
-                      day: widget.itineraryDay,
-                    ),
-                    ItinerarySightsViewer(
-                      tripId: context.activeTripId,
-                      day: widget.itineraryDay,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        return StreamBuilder<bool>(
+          stream: context.tripRepository.activeTrip!.isFullyLoaded,
+          initialData: context.tripRepository.activeTrip!.isFullyLoadedValue,
+          builder: (ctx, snap) {
+            final isLoaded = snap.data ?? false;
+            return _buildTimeline(timelineEvents, isLoaded);
+          },
         );
       },
     );
   }
 
-  Widget _buildTabIndicators() {
-    return ChromeTabBar(
-      iconsAndTitles: {
-        Icons.timeline: context.localizations.timeline,
-        Icons.note_outlined: context.localizations.notes,
-        Icons.checklist_outlined: context.localizations.checklists,
-        Icons.place_outlined: context.localizations.places,
-      },
-      tabController: _tabController,
-    );
-  }
+  Widget _buildTimeline(List<TimelineEvent> timelineEvents, bool isLoaded) {
+    final isLight = context.isLightTheme;
+    final accentColor =
+        isLight ? AppColors.brandPrimary : AppColors.brandPrimaryLight;
 
-  Widget _buildTimeline(List<TimelineEvent> timelineEvents) {
+    // Show shimmer skeleton while data is loading and no events yet arrived
+    if (!isLoaded && timelineEvents.isEmpty) {
+      return ListView.builder(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          16,
+          12,
+          MediaQuery.of(context).padding.bottom,
+        ),
+        itemCount: 5,
+        itemBuilder: (_, i) {
+          final h = 72.0 + (i % 3) * 28.0;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Timeline connector
+                Column(
+                  children: [
+                    ShimmerPlaceholder(
+                      width: 12,
+                      height: 12,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    if (i < 4)
+                      Container(
+                        width: 2,
+                        height: h - 12,
+                        color: accentColor.withValues(alpha: 0.15),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ShimmerPlaceholder(
+                    height: h,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
     if (timelineEvents.isEmpty) {
       return _buildEmptyState();
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        12,
+        12,
+        MediaQuery.of(context).padding.bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 16),
           ...timelineEvents.asMap().entries.map((entry) {
             final isLast = entry.key == timelineEvents.length - 1;
             final event = entry.value;
 
+            Widget item;
             // Use TransitJourneyTimelineItem for connected transit legs
             if (event is TransitJourneyTimelineEvent) {
-              return TransitJourneyTimelineItem(
+              item = TransitJourneyTimelineItem(
                 event: event,
                 isLastInTimeline: isLast,
               );
+            } else {
+              item = TimelineItem(
+                event: event,
+                isLast: isLast,
+              );
             }
 
-            return TimelineItem(
-              event: event,
-              isLast: isLast,
+            return AnimatedListItem(
+              index: entry.key,
+              child: item,
             );
           }),
         ],
@@ -158,13 +178,13 @@ class _ItineraryViewerState extends State<ItineraryViewer>
           children: [
             Icon(
               Icons.event_available,
-              size: 80,
+              size: 64,
               color: themeHelper.getEmptyStateIconColor(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Text(
-              'No events scheduled for this day',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              context.localizations.noEventsScheduled,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: themeHelper.getEmptyStateTextColor(),
                   ),
             ),

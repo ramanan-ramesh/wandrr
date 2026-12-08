@@ -1,12 +1,14 @@
 import 'package:wandrr/blocs/trip/itinerary_plan_data_editor_config.dart';
 import 'package:wandrr/data/app/models/data_states.dart';
+import 'package:wandrr/data/store/models/change_set.dart';
 import 'package:wandrr/data/store/models/collection_item_change_metadata.dart';
-import 'package:wandrr/data/store/models/collection_item_change_set.dart';
 import 'package:wandrr/data/trip/models/api_services_repository.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary_plan_data.dart';
+import 'package:wandrr/data/trip/models/trip_data.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
 import 'package:wandrr/data/trip/models/trip_repository.dart';
+import 'package:wandrr/data/trip/services/budgeting_service.dart';
 
 abstract class TripManagementState {
   bool isTripEntityUpdated<T>() {
@@ -17,15 +19,30 @@ abstract class TripManagementState {
       } else {
         var modifiedCollectionItem = (this as UpdatedTripEntity)
             .tripEntityModificationData
-            .modifiedCollectionItem;
+            .collectionItemChange;
         if (modifiedCollectionItem is T) {
           return isOperationSuccess;
-        } else if (modifiedCollectionItem is CollectionItemChangeSet &&
+        } else if (modifiedCollectionItem is Changeset &&
             modifiedCollectionItem.afterUpdate is T) {
           return isOperationSuccess;
         }
       }
     }
+    return false;
+  }
+
+  /// Returns true if this state is an [UpdatedTripEntity] for the given entity
+  /// type [T], regardless of whether the operation succeeded or failed.
+  /// Used in `listenWhen` predicates that need to react to both successes
+  /// and failures (including bloc-emitted timeouts).
+  bool isTripEntityStateFor<T>() {
+    if (this is! UpdatedTripEntity) return false;
+    if (this is UpdatedTripEntity<T>) return true;
+    final change = (this as UpdatedTripEntity)
+        .tripEntityModificationData
+        .collectionItemChange;
+    if (change is T) return true;
+    if (change is Changeset && change.afterUpdate is T) return true;
     return false;
   }
 
@@ -54,20 +71,25 @@ class NavigateToHome extends TripManagementState {
 
 class ActivatedTrip extends TripManagementState {
   final ApiServicesRepositoryFacade apiServicesRepository;
+  final BudgetingServiceFacade budgetingService;
 
-  const ActivatedTrip({required this.apiServicesRepository});
+  const ActivatedTrip({
+    required this.apiServicesRepository,
+    required this.budgetingService,
+  });
+}
+
+/// Emitted when a trip is loaded for preview (e.g., print) without activating.
+class LoadedTripPreview extends TripManagementState {
+  final TripDataFacade tripData;
+
+  const LoadedTripPreview({required this.tripData});
 }
 
 class UpdatedTripEntity<T> extends TripManagementState {
-  final CollectionItemChangeMetadata<T> tripEntityModificationData;
+  final CollectionItemChangeMetadata<dynamic> tripEntityModificationData;
   final DataState dataState;
   final bool isOperationSuccess;
-
-  UpdatedTripEntity.createdNewUiEntry(
-      {required T tripEntity, required this.isOperationSuccess})
-      : dataState = DataState.newUiEntry,
-        tripEntityModificationData = CollectionItemChangeMetadata(tripEntity,
-            isFromExplicitAction: true);
 
   const UpdatedTripEntity.created(
       {required this.tripEntityModificationData,

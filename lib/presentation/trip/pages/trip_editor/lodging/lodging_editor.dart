@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
-import 'package:wandrr/blocs/trip_entity_editor/events.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
+import 'package:wandrr/data/trip/models/location/location.dart';
+import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
-import 'package:wandrr/data/trip/models/services/time_range.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
@@ -19,13 +18,9 @@ class LodgingEditor extends StatefulWidget {
   final LodgingFacade lodging;
   final void Function() onLodgingUpdated;
 
-  /// Notifier to track if FAB should be enabled
-  final ValueNotifier<bool>? validityNotifier;
-
   const LodgingEditor({
     required this.lodging,
     required this.onLodgingUpdated,
-    this.validityNotifier,
     super.key,
   });
 
@@ -35,6 +30,13 @@ class LodgingEditor extends StatefulWidget {
 
 class _LodgingEditorState extends State<LodgingEditor> {
   LodgingFacade get _lodging => widget.lodging;
+  late LocationFacade? _lastKnownLocation;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastKnownLocation = _lodging.location;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +46,29 @@ class _LodgingEditorState extends State<LodgingEditor> {
       children: [
         StayDetails(
           lodging: _lodging,
-          onLocationUpdated: widget.onLodgingUpdated,
+          onLocationUpdated: () {
+            final newLocation = _lodging.location;
+            setState(() {
+              if (_lodging.checkinDateTime != null) {
+                _lodging.checkinDateTime =
+                    LocationTimezoneDateTime.retargetStoredDateTime(
+                  storedDateTime: _lodging.checkinDateTime!,
+                  oldLocation: _lastKnownLocation,
+                  newLocation: newLocation,
+                );
+              }
+              if (_lodging.checkoutDateTime != null) {
+                _lodging.checkoutDateTime =
+                    LocationTimezoneDateTime.retargetStoredDateTime(
+                  storedDateTime: _lodging.checkoutDateTime!,
+                  oldLocation: _lastKnownLocation,
+                  newLocation: newLocation,
+                );
+              }
+              _lastKnownLocation = newLocation;
+            });
+            widget.onLodgingUpdated();
+          },
         ),
         _buildDatesSection(context, tripMetadata),
         _buildConfirmationSection(context),
@@ -66,15 +90,20 @@ class _LodgingEditorState extends State<LodgingEditor> {
         location: _lodging.location,
         onStayRangeChanged: (checkin, checkout) {
           setState(() {
-            _lodging.checkinDateTime = checkin;
-            _lodging.checkoutDateTime = checkout;
+            final location = _lodging.location;
+            _lodging.checkinDateTime =
+                LocationTimezoneDateTime.encodeWallClockToUtc(
+              wallClock: checkin,
+              location: location,
+            );
+            _lodging.checkoutDateTime =
+                LocationTimezoneDateTime.encodeWallClockToUtc(
+              wallClock: checkout,
+              location: location,
+            );
+            _lastKnownLocation = location;
           });
           widget.onLodgingUpdated();
-          context.addTripEntityEditorEvent<LodgingFacade>(
-            UpdateEntityTimeRange<LodgingFacade>(
-              TimeRange(start: checkin, end: checkout),
-            ),
-          );
         },
       ),
     );
@@ -84,6 +113,8 @@ class _LodgingEditorState extends State<LodgingEditor> {
     return EditorTheme.createSection(
       context: context,
       child: TextFormField(
+        key: const ValueKey('LodgingEditor_ConfirmationId_TextField'),
+        scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
         decoration: EditorTheme.createTextFieldDecoration(
           labelText: '${context.localizations.confirmation} ID',
           prefixIcon: Icons.tag,

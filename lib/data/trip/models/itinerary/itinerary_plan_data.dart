@@ -2,17 +2,18 @@ import 'package:equatable/equatable.dart';
 import 'package:wandrr/data/trip/models/itinerary/check_list.dart';
 import 'package:wandrr/data/trip/models/itinerary/sight.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 
 /// Itinerary-specific plan data with sights, notes, and checklists
 class ItineraryPlanData extends Equatable
-    implements TripEntity<ItineraryPlanData> {
+    implements TripEntity<ItineraryPlanDataValidationError> {
   final String tripId;
 
   @override
   String? id;
 
   /// The date this itinerary plan is for
-  final DateTime day;
+  DateTime day;
 
   /// List of sights/attractions to visit
   List<SightFacade> sights;
@@ -50,59 +51,47 @@ class ItineraryPlanData extends Equatable
       );
 
   @override
-  bool validate() {
-    var validationResult = getValidationResult();
-    return validationResult == ItineraryPlanDataValidationResult.valid ||
-        validationResult == ItineraryPlanDataValidationResult.noContent;
-  }
-
-  ItineraryPlanDataValidationResult getValidationResult() {
-    // At least one of: sights, notes, or checklists must be present
+  Iterable<ItineraryPlanDataValidationError> getValidationErrors() {
+    // An empty plan is valid — content will be added during editing.
     if (sights.isEmpty && notes.isEmpty && checkLists.isEmpty) {
-      return ItineraryPlanDataValidationResult.noContent;
+      return const [];
     }
 
-    // Validate sights
-    if (sights.isNotEmpty) {
-      if (sights.any((sight) => !sight.validate())) {
-        return ItineraryPlanDataValidationResult.sightInvalid;
+    final errors = <ItineraryPlanDataValidationError>[];
+
+    if (sights.isNotEmpty &&
+        sights.any((sight) => sight.getValidationErrors().isNotEmpty)) {
+      errors.add(ItineraryPlanDataValidationError.sightInvalid);
+    }
+
+    // Two or more sights sharing the same visit time is a conflict.
+    if (sights.length > 1) {
+      final nonNullTimes =
+          sights.map((s) => s.visitTime).whereType<DateTime>().toList();
+      if (nonNullTimes.toSet().length < nonNullTimes.length) {
+        errors.add(ItineraryPlanDataValidationError.sightsVisitTimesOverlap);
       }
     }
 
-    // Validate notes
-    if (notes.isNotEmpty) {
-      if (notes.any((note) => note.isEmpty)) {
-        return ItineraryPlanDataValidationResult.noteEmpty;
-      }
+    if (notes.isNotEmpty && notes.any((note) => note.isEmpty)) {
+      errors.add(ItineraryPlanDataValidationError.noteEmpty);
     }
 
-    // Validate checklists
     if (checkLists.isNotEmpty) {
       if (checkLists.any((checkList) =>
           checkList.title == null || checkList.title!.length < 3)) {
-        return ItineraryPlanDataValidationResult.checkListTitleNotValid;
+        errors.add(ItineraryPlanDataValidationError.checkListTitleNotValid);
       }
       if (checkLists.any((checkList) =>
           checkList.items.isEmpty ||
-          checkList.items
-              .where((checkListItem) => checkListItem.item.isEmpty)
-              .isNotEmpty)) {
-        return ItineraryPlanDataValidationResult.checkListItemEmpty;
+          checkList.items.any((item) => item.item.isEmpty))) {
+        errors.add(ItineraryPlanDataValidationError.checkListItemEmpty);
       }
     }
 
-    return ItineraryPlanDataValidationResult.valid;
+    return errors;
   }
 
   @override
   List<Object?> get props => [tripId, id, day, sights, notes, checkLists];
-}
-
-enum ItineraryPlanDataValidationResult {
-  valid,
-  noContent,
-  sightInvalid,
-  noteEmpty,
-  checkListTitleNotValid,
-  checkListItemEmpty,
 }

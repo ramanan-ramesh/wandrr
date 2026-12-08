@@ -6,11 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:wandrr/asset_manager/assets.gen.dart';
 import 'package:wandrr/data/store/implementations/firestore_model_collection.dart';
 import 'package:wandrr/data/store/models/model_collection.dart';
-import 'package:wandrr/data/trip/implementations/budgeting/expense.dart';
 import 'package:wandrr/data/trip/implementations/collection_names.dart';
 import 'package:wandrr/data/trip/implementations/itinerary/itinerary_plan_data_implementation.dart';
-import 'package:wandrr/data/trip/implementations/lodging.dart';
-import 'package:wandrr/data/trip/implementations/transit.dart';
 import 'package:wandrr/data/trip/implementations/trip_metadata.dart';
 import 'package:wandrr/data/trip/implementations/trip_visit_tracker.dart';
 import 'package:wandrr/data/trip/models/api_services_repository.dart';
@@ -19,24 +16,24 @@ import 'package:wandrr/data/trip/models/trip_data.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
 import 'package:wandrr/data/trip/models/trip_repository.dart';
 
-import 'services/trip_copy_service.dart';
+import 'package:wandrr/data/trip/services/trip_copy_service.dart';
 import 'trip_data.dart';
 
 class TripRepositoryImplementation implements TripRepositoryEventHandler {
   static const _contributorsField = 'contributors';
 
-  late final StreamSubscription _tripMetadataUpdatedEventSubscription;
-  late final StreamSubscription _tripMetadataDeletedEventSubscription;
+  late final StreamSubscription _tripMetadataUpdateSubscription;
+  late final StreamSubscription _tripMetadataDeleteSubscription;
 
   static Future<TripRepositoryImplementation> createInstance(
-      {required String userName}) async {
-    var tripsCollectionReference = FirebaseFirestore.instance
+      String userName) async {
+    final tripsCollectionReference = FirebaseFirestore.instance
         .collection(FirestoreCollections.tripMetadataCollectionName);
 
-    var tripMetadataModelCollection = FirestoreModelCollection.createInstance(
+    final tripMetadataModelCollection = FirestoreModelCollection.createInstance(
         tripsCollectionReference,
         TripMetadataModelImplementation.fromDocumentSnapshot,
-        (tripMetadataModuleFacade) =>
+            (tripMetadataModuleFacade) =>
             TripMetadataModelImplementation.fromModelFacade(
                 tripMetadataModelFacade: tripMetadataModuleFacade),
         query: tripsCollectionReference.where(_contributorsField,
@@ -44,8 +41,8 @@ class TripRepositoryImplementation implements TripRepositoryEventHandler {
 
     final jsonString = await rootBundle.loadString(Assets.supportedCurrencies);
     final List<dynamic> jsonResponse = json.decode(jsonString);
-    var currencyDataList =
-        jsonResponse.map((json) => CurrencyData.fromJson(json)).toList();
+    final currencyDataList =
+    jsonResponse.map((json) => CurrencyData.fromJson(json)).toList();
 
     return TripRepositoryImplementation._(
       tripMetadataModelCollection,
@@ -71,14 +68,12 @@ class TripRepositoryImplementation implements TripRepositoryEventHandler {
 
   @override
   TripDataModelEventHandler loadTrip(TripMetadataFacade tripMetadata,
-      ApiServicesRepositoryFacade apiServicesRepository, bool activateTrip) {
+      ApiServicesRepositoryFacade apiServicesRepository,
+      {required bool activateTrip}) {
     if (!_tripDataCache.containsKey(tripMetadata.id)) {
-      final tripToCache = TripDataModelImplementation.createInstance(
-          tripMetadata,
-          apiServicesRepository,
-          currentUserName,
-          supportedCurrencies);
-      _tripDataCache[tripMetadata.id!] = tripToCache;
+      _tripDataCache[tripMetadata.id!] =
+          TripDataModelImplementation.createInstance(
+              tripMetadata, apiServicesRepository);
     }
     if (activateTrip) {
       activeTrip = _tripDataCache[tripMetadata.id];
@@ -87,32 +82,22 @@ class TripRepositoryImplementation implements TripRepositoryEventHandler {
   }
 
   @override
-  Future<TripMetadataFacade> copyTrip(
-      TripMetadataFacade tripMetadata,
+  Future<TripMetadataFacade> copyTrip(TripMetadataFacade tripMetadata,
       TripMetadataFacade targetTrip,
       ApiServicesRepositoryFacade apiServicesRepository) async {
-    loadTrip(tripMetadata, apiServicesRepository, false);
+    loadTrip(tripMetadata, apiServicesRepository, activateTrip: false);
     final tripToCopy = _tripDataCache[tripMetadata.id]!;
 
-    Future<TripMetadataFacade> createCopy() async {
-      final copiedTripMetadata = await TripCopyService.copyTrip(
-          sourceTripData: tripToCopy,
-          targetTripMetadata: targetTrip,
-          apiServicesRepository: apiServicesRepository);
-      loadTrip(copiedTripMetadata, apiServicesRepository, false);
-      return copiedTripMetadata;
-    }
-
+    // Wait for trip data to be fully loaded before copying.
     if (!tripToCopy.isFullyLoadedValue) {
-      // Wait for trip data to be fully loaded before copying
-      await tripToCopy.isFullyLoaded.listen((isLoaded) async {
-        if (isLoaded) {
-          await createCopy();
-        }
-      }).asFuture();
+      await tripToCopy.isFullyLoaded.firstWhere((isLoaded) => isLoaded);
     }
 
-    return await createCopy();
+    final copiedTripMetadata = await TripCopyService.copyTrip(
+        sourceTripData: tripToCopy,
+        targetTripMetadata: targetTrip);
+    loadTrip(copiedTripMetadata, apiServicesRepository, activateTrip: false);
+    return copiedTripMetadata;
   }
 
   @override
@@ -120,94 +105,78 @@ class TripRepositoryImplementation implements TripRepositoryEventHandler {
 
   @override
   Future dispose() async {
-    await _tripMetadataUpdatedEventSubscription.cancel();
-    await _tripMetadataDeletedEventSubscription.cancel();
+    await _tripMetadataUpdateSubscription.cancel();
+    await _tripMetadataDeleteSubscription.cancel();
     await tripMetadataCollection.dispose();
-    for (var trip in _tripDataCache.values) {
+    for (final trip in _tripDataCache.values) {
       await trip.dispose();
     }
     _tripDataCache.clear();
     activeTrip = null;
   }
 
-  TripRepositoryImplementation._(
-    this.tripMetadataCollection,
-    this.currentUserName,
-    this.supportedCurrencies,
-  ) {
-    _tripMetadataUpdatedEventSubscription =
-        tripMetadataCollection.onDocumentUpdated.listen((eventData) async {
-      if (activeTrip?.tripMetadata.id !=
-          eventData.modifiedCollectionItem.afterUpdate.id) {
-        return;
-      }
-      await activeTrip!
-          .updateTripMetadata(eventData.modifiedCollectionItem.afterUpdate);
-    });
-    _tripMetadataDeletedEventSubscription =
-        tripMetadataCollection.onDocumentDeleted.listen((eventData) async {
-      var tripId = eventData.modifiedCollectionItem.id;
-      await FirebaseFirestore.instance
-          .collection(FirestoreCollections.tripCollectionName)
-          .doc(tripId)
-          .delete();
-      if (tripId == activeTrip?.tripMetadata.id) {
-        await unloadActiveTrip();
-      }
-    });
-  }
-
   @override
   Future deleteTrip(TripMetadataFacade tripMetadata,
       ApiServicesRepositoryFacade apiServicesRepository) async {
-    TripDataModelImplementation tripToDelete;
-    if (!_tripDataCache.containsKey(tripMetadata.id)) {
-      tripToDelete = TripDataModelImplementation.createInstance(tripMetadata,
-          apiServicesRepository, currentUserName, supportedCurrencies);
-    } else {
-      tripToDelete = _tripDataCache[tripMetadata.id]!;
+    final tripToDelete =
+    loadTrip(tripMetadata, apiServicesRepository, activateTrip: false);
+
+    // Ensure all sub-collections are loaded before building the delete batch,
+    // so no data is silently left behind.
+    if (!tripToDelete.isFullyLoadedValue) {
+      await tripToDelete.isFullyLoaded.firstWhere((isLoaded) => isLoaded);
     }
+
     final batch = FirebaseFirestore.instance.batch();
-    var tripMetadataToDelete = tripMetadataCollection.collectionItems
+    final tripMetadataToDelete = tripMetadataCollection.items
         .firstWhere((item) => item.id == tripMetadata.id);
     batch.delete(tripMetadataCollection
-        .repositoryItemCreator(tripMetadataToDelete)
+        .collectionDocumentCreator(tripMetadataToDelete)
         .documentReference);
-    for (var itinerary in tripToDelete.itineraryCollection) {
+    for (final itinerary in tripToDelete.itineraryCollection) {
       final itineraryPlanDataModelImplementation =
-          ItineraryPlanDataModelImplementation(
-              tripId: tripMetadata.id!,
-              day: itinerary.day,
-              sights: itinerary.planData.sights,
-              notes: itinerary.planData.notes,
-              checkLists: itinerary.planData.checkLists);
+      ItineraryPlanDataModelImplementation.fromModelFacade(
+          itinerary.planData);
       batch.delete(itineraryPlanDataModelImplementation.documentReference);
     }
-    for (var transit in tripToDelete.transitCollection.collectionItems) {
-      final transitModelImplementation =
-          TransitImplementation.fromModelFacade(transitModelFacade: transit);
-      batch.delete(transitModelImplementation.documentReference);
-    }
-    for (var lodging in tripToDelete.lodgingCollection.collectionItems) {
-      final lodgingModelImplementation =
-          LodgingModelImplementation.fromModelFacade(
-              lodgingModelFacade: lodging);
-      batch.delete(lodgingModelImplementation.documentReference);
-    }
-    for (var expense in tripToDelete.expenseCollection.collectionItems) {
-      final expenseModelImplementation =
-          StandaloneExpenseModelImplementation.fromModelFacade(
-              expenseModelFacade: expense);
-      batch.delete(expenseModelImplementation.documentReference);
+    for (final tripEntity in [
+      tripToDelete.transitCollection,
+      tripToDelete.lodgingCollection,
+      tripToDelete.expenseCollection
+    ]) {
+      for (final tripEntityItem in tripEntity.items) {
+        batch.delete(tripEntity
+            .collectionDocumentCreator(tripEntityItem)
+            .documentReference);
+      }
     }
     batch.delete(FirebaseFirestore.instance
         .collection(FirestoreCollections.tripCollectionName)
         .doc(tripMetadata.id));
     await tripToDelete.dispose();
     await batch.commit();
-    if (_tripDataCache.containsKey(tripMetadata.id)) {
-      _tripDataCache.remove(tripMetadata.id);
-    }
+    _tripDataCache.remove(tripMetadata.id);
     await TripVisitTracker.deleteVisitCount(tripMetadata.id!);
+  }
+
+  TripRepositoryImplementation._(this.tripMetadataCollection,
+      this.currentUserName,
+      this.supportedCurrencies,) {
+    _tripMetadataUpdateSubscription =
+        tripMetadataCollection.onDocumentUpdated.listen((eventData) async {
+          if (activeTrip?.tripMetadata.id !=
+              eventData.collectionItemChange.afterUpdate.id) {
+            return;
+          }
+          await activeTrip!
+              .updateTripMetadata(eventData.collectionItemChange.afterUpdate);
+        });
+    _tripMetadataDeleteSubscription =
+        tripMetadataCollection.onDocumentDeleted.listen((eventData) async {
+          final tripId = eventData.collectionItemChange.id;
+          if (tripId == activeTrip?.tripMetadata.id) {
+            await unloadActiveTrip();
+          }
+        });
   }
 }

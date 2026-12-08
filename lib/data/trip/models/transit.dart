@@ -1,13 +1,13 @@
 import 'package:equatable/equatable.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense.dart';
+import 'package:wandrr/data/trip/models/budgeting/expense_category.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
-
-import 'budgeting/expense_category.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 
 // ignore: must_be_immutable
 class TransitFacade extends Equatable
-    implements ExpenseBearingTripEntity<TransitFacade> {
+    implements ExpenseBearingTripEntity<TransitValidationError> {
   final String tripId;
 
   @override
@@ -33,6 +33,12 @@ class TransitFacade extends Equatable
   String? confirmationId;
 
   String? notes;
+
+  String? departurePlatform;
+
+  String? arrivalPlatform;
+
+  Map<String, String>? seatNumbers;
 
   @override
   ExpenseFacade expense;
@@ -61,6 +67,9 @@ class TransitFacade extends Equatable
       this.confirmationId,
       this.id,
       this.operator,
+      this.departurePlatform,
+      this.arrivalPlatform,
+      this.seatNumbers,
       String? notes})
       : notes = notes ?? '';
 
@@ -91,7 +100,10 @@ class TransitFacade extends Equatable
       confirmationId: confirmationId,
       id: id,
       operator: operator,
-      notes: notes);
+      notes: notes,
+      departurePlatform: departurePlatform,
+      arrivalPlatform: arrivalPlatform,
+      seatNumbers: seatNumbers != null ? Map.from(seatNumbers!) : null);
 
   void copyWith(TransitFacade transitModelFacade) {
     transitOption = transitModelFacade.transitOption;
@@ -104,6 +116,11 @@ class TransitFacade extends Equatable
     confirmationId = transitModelFacade.confirmationId;
     operator = transitModelFacade.operator;
     notes = transitModelFacade.notes;
+    departurePlatform = transitModelFacade.departurePlatform;
+    arrivalPlatform = transitModelFacade.arrivalPlatform;
+    seatNumbers = transitModelFacade.seatNumbers != null
+        ? Map.from(transitModelFacade.seatNumbers!)
+        : null;
   }
 
   @override
@@ -148,22 +165,32 @@ class TransitFacade extends Equatable
   }
 
   @override
-  bool validate() {
-    var areLocationsValid =
-        departureLocation != null && arrivalLocation != null;
-    var areDateTimesValid = departureDateTime != null &&
-        arrivalDateTime != null &&
-        departureDateTime!.compareTo(arrivalDateTime!) < 0;
-    bool isTransitCarrierValid;
-    if (transitOption == TransitOption.flight) {
-      isTransitCarrierValid = _isFlightOperatorValid();
-    } else {
-      isTransitCarrierValid = true;
+  Iterable<TransitValidationError> getValidationErrors() {
+    final errors = <TransitValidationError>[];
+    if (departureLocation == null) {
+      errors.add(TransitValidationError.missingDepartureLocation);
     }
-    return areLocationsValid &&
-        areDateTimesValid &&
-        isTransitCarrierValid &&
-        expense.validate();
+    if (arrivalLocation == null) {
+      errors.add(TransitValidationError.missingArrivalLocation);
+    }
+    if (departureDateTime == null) {
+      errors.add(TransitValidationError.missingDepartureTime);
+    }
+    if (arrivalDateTime == null) {
+      errors.add(TransitValidationError.missingArrivalTime);
+    }
+    if (departureDateTime != null &&
+        arrivalDateTime != null &&
+        departureDateTime!.compareTo(arrivalDateTime!) >= 0) {
+      errors.add(TransitValidationError.invalidTimeSequence);
+    }
+    if (transitOption == TransitOption.flight && !_isFlightOperatorValid()) {
+      errors.add(TransitValidationError.invalidFlightOperator);
+    }
+    if (!expense.isValid) {
+      errors.add(TransitValidationError.expenseInvalid);
+    }
+    return errors;
   }
 
   bool _isFlightOperatorValid() {
@@ -179,6 +206,12 @@ class TransitFacade extends Equatable
     return true;
   }
 
+  // Normalise nullable-but-semantically-empty values so that a field written
+  // as null by one code path and "" / {} by another compares equal.
+  static String? _n(String? s) => (s == null || s.isEmpty) ? null : s;
+  static Map<K, V>? _nm<K, V>(Map<K, V>? m) =>
+      (m == null || m.isEmpty) ? null : m;
+
   @override
   List<Object?> get props => [
         tripId,
@@ -188,11 +221,14 @@ class TransitFacade extends Equatable
         departureLocation,
         arrivalLocation,
         expense,
-        journeyId,
-        confirmationId,
+        _n(journeyId),
+        _n(confirmationId),
         id,
-        operator,
-        notes
+        _n(operator),
+        _n(notes),
+        _n(departurePlatform),
+        _n(arrivalPlatform),
+        _nm(seatNumbers),
       ];
 }
 

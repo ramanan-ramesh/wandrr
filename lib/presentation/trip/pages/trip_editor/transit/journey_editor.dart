@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/blocs/trip_entity_editor/events.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
-import 'package:wandrr/data/trip/models/services/transit_journey_service.dart';
+import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/transit_journey.dart';
+import 'package:wandrr/data/trip/services/transit_journey_service.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/transit/travel_editor.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
 
@@ -19,13 +20,9 @@ class JourneyEditor extends StatefulWidget {
   /// Called when any leg in the journey is updated
   final VoidCallback onJourneyUpdated;
 
-  /// Notifier to track if FAB should be enabled
-  final ValueNotifier<bool>? validityNotifier;
-
   const JourneyEditor({
     required this.initialLeg,
     required this.onJourneyUpdated,
-    this.validityNotifier,
     super.key,
   });
 
@@ -42,10 +39,6 @@ class JourneyEditorState extends State<JourneyEditor> {
   /// Legs removed by the user that have a persisted ID and must be deleted
   /// from the repository when the FAB (save) is tapped.
   final List<TransitFacade> _removedLegs = [];
-
-  /// When reducing to a single leg we must also strip the journeyId from it
-  /// in the repository.  Track it here so [saveAllLegs] can issue the update.
-  TransitFacade? _remainingLegJourneyIdUpdate;
 
   /// Get all legs in this journey (for saving)
   List<TransitFacade> get legs => List.unmodifiable(_legs);
@@ -76,74 +69,115 @@ class JourneyEditorState extends State<JourneyEditor> {
   ///
   /// Also flushes legs that were removed via [_removeLeg] since they are
   /// deferred until the user confirms with the FAB, not deleted immediately.
-  void saveAllLegs(BuildContext context) {
-    // 1. Delete legs that were removed during this editing session.
+  ///
+  /// Returns the number of BLoC events that will
+  /// produce a `UpdatedTripEntity<TransitFacade>` state, which
+  /// `ConflictAwareActionPage` uses as `_pendingOperations` to know when to pop.
+  ///
+  /// **Counting rules** (see `FirestoreModelCollection` class-level doc):
+  ///
+  /// - DELETE  → always 1 event per removed leg (Firestore always echoes
+  ///   `removed`). Count unconditionally.
+  ///
+  /// - CREATE  → 1 event only when `leg.id == null`.
+  ///   `TripEntityUpdateHandler._handleCreate` skips legs whose id is a
+  ///   non-null empty string, so those produce no event.
+  ///
+  /// - UPDATE  → 1 event only when the leg differs from the version already
+  ///   in `transitCollection`.  Firestore does **not** send a `modified` echo
+  ///   for no-op writes (identical data), so counting an identical update would
+  ///   stall `_pendingOperations` at 1 and prevent the page from popping.
+  ///   Note: `_remainingLegJourneyIdUpdate` (the lone leg whose `journeyId` was
+  ///   cleared in-memory) is already present in [_legs] and is handled here via
+  ///   the same comparison — no separate step needed.
+  int saveAllLegs(BuildContext context) {
+    var operationCount = 0;
+    final collection = context.activeTrip.transitCollection;
+
+    // 1. Delete legs removed during this editing session.
     for (final leg in _removedLegs) {
       context.addTripManagementEvent(
         UpdateTripEntity<TransitFacade>.delete(tripEntity: leg),
       );
+      operationCount++;
     }
     _removedLegs.clear();
 
-    // 2. If the journey was reduced to one leg, persist the journeyId removal.
-    if (_remainingLegJourneyIdUpdate != null) {
-      context.addTripManagementEvent(
-        UpdateTripEntity<TransitFacade>.update(
-            tripEntity: _remainingLegJourneyIdUpdate!),
-      );
-      _remainingLegJourneyIdUpdate = null;
-    }
-
-    // 3. Create / update the remaining active legs.
+    // 2. Create / update the remaining active legs.
     for (final leg in _legs) {
       final isNew = leg.id == null || leg.id!.isEmpty;
       if (isNew) {
         context.addTripManagementEvent(
-          UpdateTripEntity<TransitFacade>.create(tripEntity: leg),
-        );
+            UpdateTripEntity<TransitFacade>.create(tripEntity: leg));
+        // _handleCreate skips non-null ids (including ""); only null → tryAdd
+        // → Firestore echo → event.
+        if (leg.id == null) {
+          operationCount++;
+        }
       } else {
-        context.addTripManagementEvent(
-          UpdateTripEntity<TransitFacade>.update(tripEntity: leg),
-        );
+        // Only dispatch when the leg has actually changed vs what is stored.
+        // Firestore does not send a `modified` event for identical writes, so
+        // counting a no-op update would leave _pendingOperations stuck at > 0.
+        final stored =
+            collection.items.where((t) => t.id == leg.id).firstOrNull;
+        if (stored == null || stored != leg) {
+          context.addTripManagementEvent(
+              UpdateTripEntity<TransitFacade>.update(tripEntity: leg));
+          operationCount++;
+        }
       }
     }
+
+    return operationCount;
   }
+
+  /// IDs of legs staged for deletion — passed to the conflict scanner so that
+  /// removed legs are not reported as conflicts against remaining legs.
+  Set<String> _removedLegIds() => _removedLegs
+      .where((l) => l.id != null && l.id!.isNotEmpty)
+      .map((l) => l.id!)
+      .toSet();
 
   void _initializeLegs() {
     _journeyId = widget.initialLeg.journeyId;
 
     // Reset any deferred removal state from a previous editing session.
     _removedLegs.clear();
-    _remainingLegJourneyIdUpdate = null;
 
-    if (_journeyId != null) {
-      // Load all legs for this journey
-      final journey = _journeyService.getJourney(_journeyId!);
-      if (journey != null) {
-        _legs = journey.legs.map((l) => l.clone()).toList();
-      } else {
-        _legs = [widget.initialLeg.clone()];
-      }
-    } else {
-      // Single standalone leg
-      _legs = [widget.initialLeg.clone()];
-    }
+    // Use service to load legs – returns all journey legs or a single-element
+    // list when there's no journey.
+    _legs =
+        _journeyService.getJourneyLegs(_journeyId, widget.initialLeg).toList();
 
-    // Find the index of the clicked leg and expand it
-    int expandedIndex = 0;
-    for (int i = 0; i < _legs.length; i++) {
-      if (_legs[i].id == widget.initialLeg.id) {
-        expandedIndex = i;
-        break;
-      }
-    }
-    _expandedStates = List.generate(_legs.length, (i) => i == expandedIndex);
+    _sortLegs();
+    // Find the index of the clicked leg after sorting
+    final indexOfInitialTransit =
+        _legs.indexWhere((leg) => leg.id == widget.initialLeg.id);
+    final expandedLegIndex =
+        indexOfInitialTransit >= 0 ? indexOfInitialTransit : 0;
+    _expandedStates = List.generate(_legs.length, (i) => i == expandedLegIndex);
     _isInitialized = true;
   }
 
   void _toggleLegExpansion(int index) {
     setState(() {
       _expandedStates[index] = !_expandedStates[index];
+    });
+  }
+
+  /// Sorts [_legs] in-place by departure date/time (nulls last).
+  void _sortLegs() {
+    _legs.sort((a, b) {
+      if (a.departureDateTime == null && b.departureDateTime == null) {
+        return 0;
+      }
+      if (a.departureDateTime == null) {
+        return 1;
+      }
+      if (b.departureDateTime == null) {
+        return -1;
+      }
+      return a.departureDateTime!.compareTo(b.departureDateTime!);
     });
   }
 
@@ -177,14 +211,18 @@ class JourneyEditorState extends State<JourneyEditor> {
       for (var i = 0; i < _expandedStates.length - 1; i++) {
         _expandedStates[i] = false;
       }
+      // New leg has no departure time yet so sort won't change order,
+      // but call it for consistency.
+      _sortLegs();
     });
 
     widget.onJourneyUpdated();
-    _updateValidity();
   }
 
   void _removeLeg(int index) {
-    if (_legs.length <= 1) return; // Can't remove the last leg
+    if (_legs.length <= 1) {
+      return; // Can't remove the last leg
+    }
 
     final legToRemove = _legs[index];
 
@@ -193,15 +231,12 @@ class JourneyEditorState extends State<JourneyEditor> {
       _expandedStates.removeAt(index);
 
       // If only one leg remains, it becomes a standalone transit (no journeyId).
-      if (_legs.length == 1) {
-        _legs.first.journeyId = null;
+      if (_journeyService.cleanupJourneyIdIfLoneLeg(_legs)) {
         _journeyId = null;
 
         // If the remaining leg is already persisted we must strip its journeyId
-        // in the repository too – defer until the FAB is tapped.
-        if (_legs.first.id != null && _legs.first.id!.isNotEmpty) {
-          _remainingLegJourneyIdUpdate = _legs.first;
-        }
+        // in the repository too — handled via the change-comparison in saveAllLegs
+        // (the leg's journeyId is already null in-memory so stored != leg).
       }
     });
 
@@ -213,66 +248,52 @@ class JourneyEditorState extends State<JourneyEditor> {
 
     // Notify the TripEntityEditorBloc about the new journey shape so that
     // conflict detection re-runs with the updated leg list.
-    context
-        .addTripEntityEditorEvent<TransitFacade>(UpdateJourneyTimeRange(_legs));
+    // Pass removed leg IDs so the scanner excludes them — they are still in
+    // the Firestore collection but logically gone from this editing session.
+    context.addTripEntityEditorEvent<TransitFacade>(
+        UpdateJourney(_legs, removedLegIds: _removedLegIds()));
 
     widget.onJourneyUpdated();
-    _updateValidity();
   }
 
   void _onLegUpdated(int index, {bool needsRebuild = true}) {
     // Only call setState if the change requires a visual rebuild (e.g., location/time changes).
     // Expense changes don't need rebuilds and calling setState disrupts text field editing.
     if (needsRebuild) {
-      setState(() {
-        // Trigger rebuild to update header with new leg data
-      });
+      setState(_sortLegs);
       // Time or location might have changed, trigger conflict scan
       context.addTripEntityEditorEvent<TransitFacade>(
-          UpdateJourneyTimeRange(_legs));
+          UpdateJourney(_legs, removedLegIds: _removedLegIds()));
     }
     widget.onJourneyUpdated();
-    _updateValidity();
   }
 
-  void _updateValidity() {
-    if (widget.validityNotifier != null) {
-      final allValid = _legs.every((leg) => leg.validate());
-      final timeSequenceValid = _validateTimeSequence();
-      widget.validityNotifier!.value = allValid && timeSequenceValid;
-    }
-  }
-
-  bool _validateTimeSequence() {
-    // Sort legs by departure time
-    final sortedLegs = List<TransitFacade>.from(_legs)
-      ..sort((a, b) => (a.departureDateTime ?? DateTime(0))
-          .compareTo(b.departureDateTime ?? DateTime(0)));
-
-    for (var i = 0; i < sortedLegs.length; i++) {
-      final leg = sortedLegs[i];
-
-      // Check arrival is at least 1 minute after departure
-      if (leg.departureDateTime != null && leg.arrivalDateTime != null) {
-        final minArrival =
-            leg.departureDateTime!.add(const Duration(minutes: 1));
-        if (leg.arrivalDateTime!.isBefore(minArrival)) return false;
-      }
-
-      // Check connecting leg's departure is on or after previous leg's arrival
-      if (i > 0) {
-        final prevArrival = sortedLegs[i - 1].arrivalDateTime;
-        final currentDeparture = leg.departureDateTime;
-        if (prevArrival != null && currentDeparture != null) {
-          if (currentDeparture.isBefore(prevArrival)) return false;
-        }
+  /// Deletes all legs of the current journey.  /// Returns the number of dispatched delete operations.
+  int deleteEntireJourney(BuildContext context) {
+    var operationCount = 0;
+    for (final leg in _legs) {
+      if (leg.id != null && leg.id!.isNotEmpty) {
+        context.addTripManagementEvent(
+          UpdateTripEntity<TransitFacade>.delete(tripEntity: leg),
+        );
+        operationCount++;
       }
     }
-    return true;
+    // Also delete any legs that were previously removed from the editor.
+    for (final leg in _removedLegs) {
+      context.addTripManagementEvent(
+        UpdateTripEntity<TransitFacade>.delete(tripEntity: leg),
+      );
+      operationCount++;
+    }
+    _removedLegs.clear();
+    return operationCount;
   }
 
   TransitJourneyFacade? _getJourneyFacade() {
-    if (_journeyId == null || _legs.length < 2) return null;
+    if (_journeyId == null || _legs.length < 2) {
+      return null;
+    }
     return TransitJourneyFacade(
       journeyId: _journeyId!,
       tripId: _legs.first.tripId,
@@ -292,13 +313,12 @@ class JourneyEditorState extends State<JourneyEditor> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Journey route header (only for multi-leg journeys)
+        // Journey route header with delete option (only for multi-leg journeys)
         if (hasMultipleLegs && journey != null)
-          JourneyRouteHeader(journey: journey),
-
-        // Validation errors banner
-        if (hasMultipleLegs && journey != null && !journey.validate())
-          _buildValidationBanner(journey),
+          JourneyRouteHeader(
+            journey: journey,
+            onDeleteJourney: () => _showDeleteJourneyDialog(context),
+          ),
 
         // Leg editors - use shrinkWrap since we're in an unbounded context
         ListView.builder(
@@ -325,38 +345,28 @@ class JourneyEditorState extends State<JourneyEditor> {
     );
   }
 
-  Widget _buildValidationBanner(TransitJourneyFacade journey) {
-    final errors = journey.getValidationErrors();
-    final isLightTheme = Theme.of(context).brightness == Brightness.light;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isLightTheme
-            ? AppColors.error.withValues(alpha: 0.1)
-            : AppColors.errorLight.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: isLightTheme ? AppColors.error : AppColors.errorLight,
+  void _showDeleteJourneyDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Journey'),
+        content: Text(
+          'This will delete all ${_legs.length} legs in this journey. '
+          'This cannot be undone.',
         ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            color: isLightTheme ? AppColors.error : AppColors.errorLight,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              '${errors.length} validation error${errors.length > 1 ? 's' : ''}',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color:
-                        isLightTheme ? AppColors.error : AppColors.errorLight,
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              deleteEntireJourney(context);
+              Navigator.of(context).pop();
+            },
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -366,22 +376,14 @@ class JourneyEditorState extends State<JourneyEditor> {
   Widget _buildCollapsibleLegEditor(int index) {
     final leg = _legs[index];
     final isExpanded = _expandedStates[index];
-    final isValid = leg.validate();
+    final isValid = leg.getValidationErrors().isEmpty;
     final canRemove = _legs.length > 1;
 
-    // Get previous leg's arrival time for constraining departure picker
-    // The legs are displayed sorted by departure time, so use the sorted order
+    // Get previous leg's arrival time for constraining departure picker.
+    // _legs is kept sorted by departure time so we can use the index directly.
     DateTime? minDepartureDateTime;
-    if (_legs.length > 1) {
-      // Sort legs by departure time to find the correct order
-      final sortedLegs = List<TransitFacade>.from(_legs)
-        ..sort((a, b) => (a.departureDateTime ?? DateTime(9999))
-            .compareTo(b.departureDateTime ?? DateTime(9999)));
-      final legIndexInSorted = sortedLegs.indexOf(leg);
-      if (legIndexInSorted > 0) {
-        final previousLeg = sortedLegs[legIndexInSorted - 1];
-        minDepartureDateTime = previousLeg.arrivalDateTime;
-      }
+    if (_legs.length > 1 && index > 0) {
+      minDepartureDateTime = _legs[index - 1].arrivalDateTime;
     }
 
     return CollapsibleLegSection(
@@ -427,8 +429,13 @@ class JourneyEditorState extends State<JourneyEditor> {
 /// Compact visual representation of the journey route
 class JourneyRouteHeader extends StatelessWidget {
   final TransitJourneyFacade journey;
+  final VoidCallback? onDeleteJourney;
 
-  const JourneyRouteHeader({required this.journey, super.key});
+  const JourneyRouteHeader({
+    required this.journey,
+    this.onDeleteJourney,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -458,12 +465,58 @@ class JourneyRouteHeader extends StatelessWidget {
               : AppColors.brandPrimaryLight.withValues(alpha: 0.3),
         ),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: _buildRouteWidgets(context),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: _buildRouteWidgets(context),
+            ),
+          ),
+          if (onDeleteJourney != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Material(
+                color: isLightTheme
+                    ? AppColors.error.withValues(alpha: 0.1)
+                    : AppColors.error.withValues(alpha: 0.2),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onDeleteJourney,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.delete_rounded,
+                            size: 18,
+                            color: isLightTheme
+                                ? AppColors.error
+                                : AppColors.errorLight),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Delete Journey',
+                          style:
+                              Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    color: isLightTheme
+                                        ? AppColors.error
+                                        : AppColors.errorLight,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -507,12 +560,18 @@ class JourneyRouteHeader extends StatelessWidget {
   }
 
   String _getCityName(LocationFacade? location) {
-    if (location == null) return '?';
+    if (location == null) {
+      return '?';
+    }
     // Try city from context first, then name from context
     final city = location.context.city;
-    if (city != null && city.isNotEmpty) return city;
+    if (city != null && city.isNotEmpty) {
+      return city;
+    }
     final name = location.context.name;
-    if (name.isNotEmpty) return name;
+    if (name.isNotEmpty) {
+      return name;
+    }
     return '?';
   }
 
@@ -637,7 +696,6 @@ class _ConnectionSegment extends StatelessWidget {
                 duration!,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: Colors.grey.shade600,
-                      fontSize: 10,
                     ),
               ),
             ),
@@ -674,7 +732,6 @@ class _LayoverChip extends StatelessWidget {
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: isLightTheme ? AppColors.warning : AppColors.warningLight,
               fontWeight: FontWeight.w600,
-              fontSize: 10,
             ),
       ),
     );
@@ -780,25 +837,44 @@ class _LegSectionHeader extends StatelessWidget {
   });
 
   String _getCityName(LocationFacade? location) {
-    if (location == null) return '?';
+    if (location == null) {
+      return '?';
+    }
     // Try city from context first, then name from context
     final city = location.context.city;
-    if (city != null && city.isNotEmpty) return city;
+    if (city != null && city.isNotEmpty) {
+      return city;
+    }
     final name = location.context.name;
-    if (name.isNotEmpty) return name;
+    if (name.isNotEmpty) {
+      return name;
+    }
     return '?';
   }
 
   String _formatLegTimes() {
     final dep = leg.departureDateTime;
     final arr = leg.arrivalDateTime;
-    if (dep == null && arr == null) return 'Times not set';
+    if (dep == null && arr == null) {
+      return 'Times not set';
+    }
+
+    final depLocal = dep == null
+        ? null
+        : LocationTimezoneDateTime.decodeUtcToWallClock(
+            storedDateTime: dep,
+            location: leg.departureLocation,
+          );
 
     final depStr = dep != null
-        ? '${dep.day}/${dep.month} ${dep.hour.toString().padLeft(2, '0')}:${dep.minute.toString().padLeft(2, '0')}'
+        ? '${depLocal!.day}/${depLocal.month} '
+            '${LocationTimezoneDateTime.formatHourMinuteAmPm(storedDateTime: dep, location: leg.departureLocation)}'
         : '--';
     final arrStr = arr != null
-        ? '${arr.hour.toString().padLeft(2, '0')}:${arr.minute.toString().padLeft(2, '0')}'
+        ? LocationTimezoneDateTime.formatHourMinuteAmPm(
+            storedDateTime: arr,
+            location: leg.arrivalLocation,
+          )
         : '--';
     return '$depStr → $arrStr';
   }
@@ -904,11 +980,10 @@ class _LegNumberBadge extends StatelessWidget {
         child: isValid
             ? Text(
                 '$number',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                ),
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
               )
             : const Icon(Icons.error, color: Colors.white, size: 16),
       ),
@@ -952,7 +1027,7 @@ class _JourneySummaryFooterState extends State<JourneySummaryFooter> {
     }
   }
 
-  void _calculateTotalExpense() async {
+  Future<void> _calculateTotalExpense() async {
     setState(() {
       _isLoading = true;
       _totalExpense = 0.0;
@@ -984,12 +1059,14 @@ class _JourneySummaryFooterState extends State<JourneySummaryFooter> {
   }
 
   String? _calculateTotalDuration() {
-    if (widget.journey.departureDateTime == null ||
-        widget.journey.arrivalDateTime == null) {
+    final firstLegDepartureDateTime =
+        widget.journey.legs.first.departureDateTime;
+    final lastLegArrivalDateTime = widget.journey.legs.last.arrivalDateTime;
+    if (firstLegDepartureDateTime == null || lastLegArrivalDateTime == null) {
       return null;
     }
-    final duration = widget.journey.arrivalDateTime!
-        .difference(widget.journey.departureDateTime!);
+    final duration =
+        lastLegArrivalDateTime.difference(firstLegDepartureDateTime);
     final hours = duration.inHours;
     final minutes = duration.inMinutes % 60;
     if (hours > 0) {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
+import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/app/widgets/dialog.dart';
 import 'package:wandrr/presentation/trip/widgets/time_zone_indicator.dart';
@@ -28,13 +29,13 @@ class StayDateTimeRangeEditor extends StatefulWidget {
   final bool showOriginalTimes;
 
   const StayDateTimeRangeEditor({
-    super.key,
     required this.checkinDateTime,
     required this.checkoutDateTime,
     required this.tripStartDate,
     required this.tripEndDate,
-    this.location,
     required this.onStayRangeChanged,
+    super.key,
+    this.location,
     this.originalCheckinDateTime,
     this.originalCheckoutDateTime,
     this.showOriginalTimes = false,
@@ -46,6 +47,20 @@ class StayDateTimeRangeEditor extends StatefulWidget {
 }
 
 class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
+  DateTime? _asWallClock(DateTime? storedDateTime) {
+    if (storedDateTime == null) {
+      return null;
+    }
+    return LocationTimezoneDateTime.decodeUtcToWallClock(
+      storedDateTime: storedDateTime,
+      location: widget.location,
+    );
+  }
+
+  DateTime? get _displayCheckinDateTime => _asWallClock(widget.checkinDateTime);
+  DateTime? get _displayCheckoutDateTime =>
+      _asWallClock(widget.checkoutDateTime);
+
   @override
   Widget build(BuildContext context) {
     final isLightTheme = Theme.of(context).brightness == Brightness.light;
@@ -56,22 +71,23 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
         if (widget.showOriginalTimes &&
             widget.originalCheckinDateTime != null &&
             widget.originalCheckoutDateTime != null)
-          _buildOriginalTimesChip(context, isLightTheme),
-        _buildCheckinSection(context, isLightTheme),
+          _buildOriginalTimesChip(context, isLightTheme: isLightTheme),
+        _buildCheckinSection(context, isLightTheme: isLightTheme),
         const SizedBox(height: 16),
-        _buildCheckoutSection(context, isLightTheme),
+        _buildCheckoutSection(context, isLightTheme: isLightTheme),
         if (widget.checkinDateTime != null &&
             widget.checkoutDateTime != null) ...[
           const SizedBox(height: 12),
-          _buildFooterIndicators(context, isLightTheme),
+          _buildFooterIndicators(context, isLightTheme: isLightTheme),
         ],
       ],
     );
   }
 
-  Widget _buildOriginalTimesChip(BuildContext context, bool isLightTheme) {
-    final originalCheckin = widget.originalCheckinDateTime!;
-    final originalCheckout = widget.originalCheckoutDateTime!;
+  Widget _buildOriginalTimesChip(BuildContext context,
+      {required bool isLightTheme}) {
+    final originalCheckin = _asWallClock(widget.originalCheckinDateTime!)!;
+    final originalCheckout = _asWallClock(widget.originalCheckoutDateTime!)!;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -112,16 +128,17 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
     );
   }
 
-  Widget _buildCheckinSection(BuildContext context, bool isLightTheme) {
+  Widget _buildCheckinSection(BuildContext context,
+      {required bool isLightTheme}) {
     return _DateTimeSection(
       label: 'Check-in',
       icon: Icons.login_rounded,
       iconColor: isLightTheme ? AppColors.success : AppColors.successLight,
-      dateTime: widget.checkinDateTime,
+      dateTime: _displayCheckinDateTime,
       isLightTheme: isLightTheme,
       onDateButtonPressed: () => _showDateRangePicker(context),
       onTimeChanged: (time) {
-        final date = widget.checkinDateTime!;
+        final date = _displayCheckinDateTime!;
         widget.onStayRangeChanged(
           DateTime(
             date.year,
@@ -130,24 +147,25 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
             time.hour,
             time.minute,
           ),
-          widget.checkoutDateTime!,
+          _displayCheckoutDateTime!,
         );
       },
     );
   }
 
-  Widget _buildCheckoutSection(BuildContext context, bool isLightTheme) {
+  Widget _buildCheckoutSection(BuildContext context,
+      {required bool isLightTheme}) {
     return _DateTimeSection(
       label: 'Check-out',
       icon: Icons.logout_rounded,
       iconColor: isLightTheme ? AppColors.warning : AppColors.warningLight,
-      dateTime: widget.checkoutDateTime,
+      dateTime: _displayCheckoutDateTime,
       isLightTheme: isLightTheme,
       onDateButtonPressed: () => _showDateRangePicker(context),
       onTimeChanged: (time) {
-        final date = widget.checkoutDateTime!;
+        final date = _displayCheckoutDateTime!;
         widget.onStayRangeChanged(
-          widget.checkinDateTime!,
+          _displayCheckinDateTime!,
           DateTime(
             date.year,
             date.month,
@@ -179,9 +197,9 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
               onOkTapped: () {
                 Navigator.of(dialogContext).pop();
               },
-              config: _createCalendarConfig(isLightTheme),
+              config: _createCalendarConfig(isLightTheme: isLightTheme),
               onValueChanged: _handleDateRangeChanged,
-              value: [widget.checkinDateTime, widget.checkoutDateTime],
+              value: [_displayCheckinDateTime, _displayCheckoutDateTime],
             ),
           ),
         );
@@ -190,7 +208,8 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
   }
 
   CalendarDatePicker2WithActionButtonsConfig _createCalendarConfig(
-      bool isLightTheme) {
+      {required bool isLightTheme}) {
+    final textTheme = Theme.of(context).textTheme;
     return CalendarDatePicker2WithActionButtonsConfig(
       firstDate: widget.tripStartDate,
       lastDate: widget.tripEndDate.add(const Duration(days: 1)),
@@ -199,49 +218,61 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
       firstDayOfWeek: 1,
       calendarType: CalendarDatePicker2Type.range,
       centerAlignModePicker: true,
-      controlsTextStyle:
-          TextStyle(color: isLightTheme ? Colors.black87 : Colors.white),
-      dayTextStyle:
-          TextStyle(color: isLightTheme ? Colors.black87 : Colors.white),
+      controlsTextStyle: textTheme.titleSmall?.copyWith(
+          color: isLightTheme ? Colors.black87 : Colors.white),
+      dayTextStyle: textTheme.bodyMedium
+          ?.copyWith(color: isLightTheme ? Colors.black87 : Colors.white),
       selectedDayHighlightColor: AppColors.brandPrimary,
-      selectedDayTextStyle: const TextStyle(color: Colors.white),
+      selectedDayTextStyle:
+          textTheme.bodyMedium?.copyWith(color: Colors.white),
       selectedRangeHighlightColor: AppColors.brandPrimaryLight,
-      selectedRangeDayTextStyle:
-          TextStyle(color: isLightTheme ? Colors.black87 : Colors.white),
-      todayTextStyle: TextStyle(
+      selectedRangeDayTextStyle: textTheme.bodyMedium
+          ?.copyWith(color: isLightTheme ? Colors.black87 : Colors.white),
+      todayTextStyle: textTheme.bodyMedium?.copyWith(
           color: isLightTheme
               ? AppColors.brandPrimary
               : AppColors.brandPrimaryLight),
-      okButtonTextStyle: TextStyle(color: AppColors.brandPrimary),
-      cancelButtonTextStyle:
-          TextStyle(color: !isLightTheme ? Colors.black54 : Colors.white70),
-      cancelButton: IgnorePointer(
-        child: IconButton(
-          onPressed: null,
-          icon: Icon(Icons.cancel_rounded,
-              color: !isLightTheme ? Colors.black54 : Colors.white70),
+      cancelButton: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey.shade400),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          'Cancel',
+          style: textTheme.labelLarge?.copyWith(
+            color: isLightTheme ? Colors.grey.shade700 : Colors.grey.shade300,
+          ),
         ),
       ),
-      okButton: IgnorePointer(
-        child: IconButton(
-          onPressed: null,
-          icon: Icon(Icons.done_rounded,
-              color: !isLightTheme ? Colors.black54 : Colors.white70),
+      okButton: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        decoration: BoxDecoration(
+          color: isLightTheme
+              ? AppColors.brandPrimary
+              : AppColors.brandPrimaryLight,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          'Confirm',
+          style: textTheme.labelLarge?.copyWith(color: Colors.white),
         ),
       ),
     );
   }
 
   void _handleDateRangeChanged(List<DateTime?> dates) {
-    if (dates.isEmpty) return;
+    if (dates.isEmpty) {
+      return;
+    }
 
-    DateTime checkin = widget.checkinDateTime ?? DateTime.now();
-    DateTime checkout = widget.checkoutDateTime ?? DateTime.now();
-    bool changed = false;
+    var checkin = _displayCheckinDateTime ?? DateTime.now();
+    var checkout = _displayCheckoutDateTime ?? DateTime.now();
+    var changed = false;
 
-    if (dates.length >= 1 && dates.first != null) {
+    if (dates.isNotEmpty && dates.first != null) {
       final newCheckin = dates.first!;
-      final currentCheckin = widget.checkinDateTime;
+      final currentCheckin = _displayCheckinDateTime;
       final hour = currentCheckin?.hour ?? 14;
       final minute = currentCheckin?.minute ?? 0;
       checkin = DateTime(
@@ -256,7 +287,7 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
 
     if (dates.length >= 2 && dates[1] != null) {
       final newCheckout = dates[1]!;
-      final currentCheckout = widget.checkoutDateTime;
+      final currentCheckout = _displayCheckoutDateTime;
       final hour = currentCheckout?.hour ?? 11;
       final minute = currentCheckout?.minute ?? 0;
       checkout = DateTime(
@@ -274,9 +305,10 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
     }
   }
 
-  Widget _buildFooterIndicators(BuildContext context, bool isLightTheme) {
+  Widget _buildFooterIndicators(BuildContext context,
+      {required bool isLightTheme}) {
     final nights =
-        widget.checkoutDateTime!.differenceInDays(widget.checkinDateTime!);
+        _displayCheckoutDateTime!.differenceInDays(_displayCheckinDateTime!);
 
     return Row(
       children: [
@@ -284,13 +316,13 @@ class _StayDateTimeRangeEditorState extends State<StayDateTimeRangeEditor> {
           TimezoneIndicator(location: widget.location!),
           const SizedBox(width: 16),
         ],
-        _buildDurationChip(context, nights, isLightTheme),
+        _buildDurationChip(context, nights, isLightTheme: isLightTheme),
       ],
     );
   }
 
-  Widget _buildDurationChip(
-      BuildContext context, int nights, bool isLightTheme) {
+  Widget _buildDurationChip(BuildContext context, int nights,
+      {required bool isLightTheme}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -388,24 +420,37 @@ class _DateTimeSection extends StatelessWidget {
   }
 
   Widget _buildHeader(BuildContext context) {
-    return Row(
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
       children: [
-        Icon(icon, size: 20, color: iconColor),
-        const SizedBox(width: 8),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-                color:
-                    isLightTheme ? AppColors.neutral700 : AppColors.neutral300,
-              ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: iconColor),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: isLightTheme
+                        ? AppColors.neutral700
+                        : AppColors.neutral300,
+                  ),
+            ),
+          ],
         ),
-        const Spacer(),
-        _buildDateButton(context),
-        if (dateTime != null) ...[
-          const SizedBox(width: 8),
-          _buildTimeChip(context),
-        ],
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildDateButton(context),
+            if (dateTime != null) ...[
+              const SizedBox(width: 8),
+              _buildTimeChip(context),
+            ],
+          ],
+        ),
       ],
     );
   }
@@ -554,7 +599,6 @@ class _TimeSlider extends StatelessWidget {
       text,
       style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: Colors.grey.shade500,
-            fontSize: 10,
           ),
     );
   }
@@ -568,10 +612,10 @@ class TimeSliderWidget extends StatelessWidget {
   final Color? accentColor;
 
   const TimeSliderWidget({
-    super.key,
     required this.label,
     required this.currentTime,
     required this.onTimeChanged,
+    super.key,
     this.accentColor,
   });
 

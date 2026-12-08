@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/blocs/trip/itinerary_plan_data_editor_config.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense.dart';
@@ -9,6 +8,7 @@ import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_data.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/action_handling/action_page.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/action_handling/conflict_aware_action_page.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/budgeting/expenses/expense_editor.dart';
@@ -36,7 +36,7 @@ class EditorPageFactory {
     this.itineraryConfig,
   });
 
-  Widget? createPage(TripEntity entity) {
+  Widget? createPage(TripEntity<Enum> entity) {
     if (entity is TripMetadataFacade) {
       return _createTripDetailsPage(entity);
     } else if (entity is ItineraryPlanData) {
@@ -58,15 +58,17 @@ class EditorPageFactory {
       isEditing: isEditing,
       title: title,
       onClosePressed: onClosePressed,
-      onActionInvoked: (ctx) =>
-          _emitUpdateEvent<TripMetadataFacade>(ctx, entity),
+      onActionInvoked: (ctx) {
+        final editable = ctx.editableEntity<TripMetadataFacade>();
+        if (isEditing && editable == entity) return 0;
+        _emitUpdateEvent<TripMetadataFacade>(ctx, editable);
+        return 1;
+      },
       scrollController: scrollController,
       actionIcon: _actionIcon,
-      pageContentCreator: (editableEntity, validityNotifier, onUpdated) =>
-          TripDetailsEditor(
+      pageContentCreator: (editableEntity, onUpdated) => TripDetailsEditor(
         tripMetadataFacade: editableEntity,
         onTripMetadataUpdated: () {
-          validityNotifier.value = editableEntity.validate();
           onUpdated();
         },
       ),
@@ -74,31 +76,31 @@ class EditorPageFactory {
   }
 
   Widget _createItineraryPage(ItineraryPlanData entity) {
-    // Clone so the editor never mutates the repository's live object.
-    final editableClone = entity.clone();
     final editorKey = GlobalKey<ItineraryPlanDataEditorState>();
 
     return ConflictAwareActionPage<ItineraryPlanData>(
-      tripEntity: editableClone,
+      tripEntity: entity,
       tripData: tripData,
       isEditing: isEditing,
       title: title,
       onClosePressed: onClosePressed,
       onActionInvoked: (ctx) {
-        // Write stable lists → clone right before the update event is emitted.
+        final editableEntity = ctx.editableEntity<ItineraryPlanData>();
+        // Write stable lists → entity right before the update event is emitted.
         editorKey.currentState?.syncToEntity();
-        _emitUpdateEvent<ItineraryPlanData>(ctx, editableClone);
+
+        // Simple update — skip if the entity is unchanged.
+        if (isEditing && editableEntity == entity) return 0;
+        _emitUpdateEvent<ItineraryPlanData>(ctx, editableEntity);
+        return 1;
       },
       scrollController: scrollController,
       actionIcon: _actionIcon,
-      pageContentCreator: (editableEntity, validityNotifier, onUpdated) =>
+      pageContentCreator: (editableEntity, onUpdated) =>
           ItineraryPlanDataEditor(
         key: editorKey,
         planData: editableEntity,
         onPlanDataUpdated: () {
-          validityNotifier.value =
-              editorKey.currentState?.validateCurrentState() ??
-                  editableEntity.validate();
           onUpdated();
         },
         config: itineraryConfig!,
@@ -115,18 +117,16 @@ class EditorPageFactory {
       isEditing: isEditing,
       title: title,
       onClosePressed: onClosePressed,
-      onActionInvoked: (ctx) => journeyEditorKey.currentState?.saveAllLegs(ctx),
+      onActionInvoked: (ctx) =>
+          journeyEditorKey.currentState?.saveAllLegs(ctx) ?? 0,
       scrollController: scrollController,
       actionIcon: _actionIcon,
-      pageContentCreator: (editableEntity, validityNotifier, onUpdated) =>
-          JourneyEditor(
+      pageContentCreator: (editableEntity, onUpdated) => JourneyEditor(
         key: journeyEditorKey,
         initialLeg: editableEntity,
         onJourneyUpdated: () {
-          validityNotifier.value = editableEntity.validate();
           onUpdated();
         },
-        validityNotifier: validityNotifier,
       ),
     );
   }
@@ -138,17 +138,19 @@ class EditorPageFactory {
       isEditing: isEditing,
       title: title,
       onClosePressed: onClosePressed,
-      onActionInvoked: (ctx) => _emitUpdateEvent<LodgingFacade>(ctx, entity),
+      onActionInvoked: (ctx) {
+        final editable = ctx.editableEntity<LodgingFacade>();
+        if (isEditing && editable == entity) return 0;
+        _emitUpdateEvent<LodgingFacade>(ctx, editable);
+        return 1;
+      },
       scrollController: scrollController,
       actionIcon: _actionIcon,
-      pageContentCreator: (editableEntity, validityNotifier, onUpdated) =>
-          LodgingEditor(
+      pageContentCreator: (editableEntity, onUpdated) => LodgingEditor(
         lodging: editableEntity,
         onLodgingUpdated: () {
-          validityNotifier.value = editableEntity.validate();
           onUpdated();
         },
-        validityNotifier: validityNotifier,
       ),
     );
   }
@@ -160,14 +162,55 @@ class EditorPageFactory {
       tripEntity: editableEntity,
       title: title,
       onClosePressed: onClosePressed,
-      onActionInvoked: (ctx) =>
-          _emitUpdateEvent<StandaloneExpense>(ctx, editableEntity),
+      onActionInvoked: (ctx) {
+        if (isEditing && editableEntity == entity) return 0;
+        _emitUpdateEvent<StandaloneExpense>(ctx, editableEntity);
+        return 1;
+      },
       scrollController: scrollController,
       actionIcon: _actionIcon,
       pageContentCreator: (validityNotifier) => ExpenseEditor(
         expenseBearingTripEntity: editableEntity,
         onExpenseUpdated: () =>
-            validityNotifier.value = editableEntity.validate(),
+            validityNotifier.value = editableEntity.getValidationErrors(),
+      ),
+    );
+  }
+
+  /// Creates a page that always shows [ExpenseEditor] for any
+  /// [ExpenseBearingTripEntity], regardless of its concrete type.
+  /// Used when tapping an item from the expense list view.
+  Widget? createExpenseEditorPage(ExpenseBearingTripEntity entity) {
+    if (entity is StandaloneExpense) {
+      return _createExpensePage(entity);
+    } else if (entity is TransitFacade) {
+      return _createExpenseBearingTripEntityEditorPage<TransitFacade>(entity);
+    } else if (entity is LodgingFacade) {
+      return _createExpenseBearingTripEntityEditorPage<LodgingFacade>(entity);
+    }
+    // Fallback: let the default router handle it
+    return createPage(entity as TripEntity<Enum>);
+  }
+
+  Widget _createExpenseBearingTripEntityEditorPage<
+      T extends ExpenseBearingTripEntity>(T entity) {
+    return ConflictAwareActionPage<T>(
+      tripEntity: entity,
+      tripData: tripData,
+      isEditing: isEditing,
+      title: title,
+      onClosePressed: onClosePressed,
+      onActionInvoked: (ctx) {
+        final editable = ctx.editableEntity<T>();
+        if (isEditing && editable == entity) return 0;
+        _emitUpdateEvent<T>(ctx, editable);
+        return 1;
+      },
+      scrollController: scrollController,
+      actionIcon: _actionIcon,
+      pageContentCreator: (editableEntity, onUpdated) => ExpenseEditor(
+        expenseBearingTripEntity: editableEntity,
+        onExpenseUpdated: onUpdated,
       ),
     );
   }

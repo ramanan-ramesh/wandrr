@@ -13,9 +13,9 @@ class EditorTheme {
   static const double cardMarginHorizontalBig = 24.0;
   static const double cardMarginHorizontalSmall = 16.0;
 
-  static const double _sectionMarginHorizontal = 12.0;
-  static const double _sectionMarginVertical = 12.0;
-  static const double _sectionPadding = 12.0;
+  static const double _sectionMarginHorizontal = 6.0;
+  static const double _sectionMarginVertical = 5.0;
+  static const double _sectionPadding = 10.0;
 
   static const double iconSize = 24.0;
 
@@ -29,12 +29,12 @@ class EditorTheme {
   static const double _standardShadowBlur = 8.0;
 
   // Shadow offsets
-  static Offset _cardShadowOffsetBig = const Offset(0, 10);
-  static Offset _cardShadowOffsetSmall = const Offset(0, 8);
-  static Offset _badgeShadowOffset = const Offset(2, 2);
+  static const Offset _cardShadowOffsetBig = Offset(0, 10);
+  static const Offset _cardShadowOffsetSmall = Offset(0, 8);
+  static const Offset _badgeShadowOffset = Offset(2, 2);
 
   /// Get card border radius based on layout size
-  static double getCardBorderRadius(bool isBigLayout) {
+  static double getCardBorderRadius({required bool isBigLayout}) {
     return isBigLayout ? _cardBorderRadiusBig : _cardBorderRadiusSmall;
   }
 
@@ -44,7 +44,8 @@ class EditorTheme {
     required bool isBigLayout,
     double? borderRadius,
   }) {
-    final radius = borderRadius ?? getCardBorderRadius(isBigLayout);
+    final radius =
+        borderRadius ?? getCardBorderRadius(isBigLayout: isBigLayout);
     return BoxDecoration(
       gradient: _createCardGradient(isLightTheme),
       borderRadius: BorderRadius.circular(radius),
@@ -53,7 +54,7 @@ class EditorTheme {
     );
   }
 
-  static LinearGradient createPrimaryGradient(bool isLightTheme) {
+  static LinearGradient createPrimaryGradient({required bool isLightTheme}) {
     return LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
@@ -63,7 +64,7 @@ class EditorTheme {
     );
   }
 
-  static BoxShadow createBadgeShadow(bool isLightTheme) {
+  static BoxShadow createBadgeShadow({required bool isLightTheme}) {
     return BoxShadow(
       color: isLightTheme
           ? AppColors.brandPrimary.withValues(alpha: 0.3)
@@ -101,24 +102,34 @@ class EditorTheme {
     VoidCallback? onTap,
   }) {
     var header = Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Icon(icon, color: iconColor, size: iconSize),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: (useLargeText
-                      ? Theme.of(context).textTheme.titleLarge
-                      : Theme.of(context).textTheme.titleMedium)
-                  ?.copyWith(
-                fontWeight: FontWeight.bold,
+        Flexible(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: iconColor, size: iconSize),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  title,
+                  style: (useLargeText
+                          ? Theme.of(context).textTheme.titleLarge
+                          : Theme.of(context).textTheme.titleMedium)
+                      ?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        if (trailing != null) trailing,
+        if (trailing != null) ...[
+          const SizedBox(width: 8),
+          trailing,
+        ],
       ],
     );
     if (onTap != null) {

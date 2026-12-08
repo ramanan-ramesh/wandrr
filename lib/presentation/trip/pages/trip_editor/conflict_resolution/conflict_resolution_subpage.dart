@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip_entity_editor/bloc.dart';
 import 'package:wandrr/blocs/trip_entity_editor/events.dart';
 import 'package:wandrr/blocs/trip_entity_editor/states.dart';
-import 'package:wandrr/data/trip/models/services/entity_change.dart';
-import 'package:wandrr/data/trip/models/services/trip_entity_update_plan.dart';
+import 'package:wandrr/data/trip/models/itinerary/sight.dart';
+import 'package:wandrr/data/trip/models/lodging.dart';
+import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/entity_change.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/trip_entity_update_plan.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/conflict_resolution/conflict_section_builder.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/conflict_resolution/entity_change_message_provider.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/conflict_resolution/unified_entity_change_editor.dart';
@@ -19,15 +22,16 @@ import 'package:wandrr/presentation/trip/pages/trip_editor/conflict_resolution/u
 /// - Static layout (header, status bar, confirm button) doesn't rebuild on state changes
 /// - Each section (stays, transits, sights) rebuilds only when conflicts of that type change
 /// - Each conflict item rebuilds only when that specific item is updated
-class ConflictResolutionSubpage<T extends TripEntity> extends StatelessWidget {
+class ConflictResolutionSubpage<T extends TripEntity<Enum>>
+    extends StatelessWidget {
   final VoidCallback onBackPressed;
   final VoidCallback onConflictsResolved;
   final VoidCallback? onConflictsChanged;
 
   const ConflictResolutionSubpage({
-    super.key,
     required this.onBackPressed,
     required this.onConflictsResolved,
+    super.key,
     this.onConflictsChanged,
   });
 
@@ -70,7 +74,8 @@ class ConflictResolutionSubpage<T extends TripEntity> extends StatelessWidget {
 // =============================================================================
 
 /// Header with back button - static, no state listening needed
-class _ConflictResolutionHeader<T extends TripEntity> extends StatelessWidget {
+class _ConflictResolutionHeader<T extends TripEntity<Enum>>
+    extends StatelessWidget {
   final bool isLightTheme;
   final VoidCallback onBackPressed;
 
@@ -177,7 +182,8 @@ class _ConflictResolutionStatusBar extends StatelessWidget {
 }
 
 /// Confirm button - static, triggers BLoC event on press
-class _ConflictConfirmButton<T extends TripEntity> extends StatelessWidget {
+class _ConflictConfirmButton<T extends TripEntity<Enum>>
+    extends StatelessWidget {
   final bool isLightTheme;
   final VoidCallback onConflictsResolved;
 
@@ -209,9 +215,9 @@ class _ConflictConfirmButton<T extends TripEntity> extends StatelessWidget {
 // =============================================================================
 
 /// Container for all conflict sections.
-/// Each [ConflictSectionBuilder] rebuilds only when [PlanUpdated] includes its
-/// own [ConflictSection]; [PlanCleared] collapses all of them.
-class _DynamicConflictSections<T extends TripEntity> extends StatelessWidget {
+/// Each ConflictSectionBuilder rebuilds when ConflictPlanUpdated is emitted.
+class _DynamicConflictSections<T extends TripEntity<Enum>>
+    extends StatelessWidget {
   final VoidCallback? onConflictsChanged;
 
   const _DynamicConflictSections({this.onConflictsChanged});
@@ -227,19 +233,19 @@ class _DynamicConflictSections<T extends TripEntity> extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ConflictSectionBuilder<T>(
-          sectionType: ConflictSectionType.stays,
-          builder: (ctx, changes) => _buildSection(
-              ctx, changes, ConflictSectionType.stays, messageContext),
+          entityType: LodgingFacade,
+          builder: (ctx, changes) =>
+              _buildSection(ctx, changes, LodgingFacade, messageContext),
         ),
         ConflictSectionBuilder<T>(
-          sectionType: ConflictSectionType.transits,
-          builder: (ctx, changes) => _buildSection(
-              ctx, changes, ConflictSectionType.transits, messageContext),
+          entityType: TransitFacade,
+          builder: (ctx, changes) =>
+              _buildSection(ctx, changes, TransitFacade, messageContext),
         ),
         ConflictSectionBuilder<T>(
-          sectionType: ConflictSectionType.sights,
-          builder: (ctx, changes) => _buildSection(
-              ctx, changes, ConflictSectionType.sights, messageContext),
+          entityType: SightFacade,
+          builder: (ctx, changes) =>
+              _buildSection(ctx, changes, SightFacade, messageContext),
         ),
         if (isMetadataUpdate) _ExpensesSectionSelector<T>(),
       ],
@@ -249,15 +255,19 @@ class _DynamicConflictSections<T extends TripEntity> extends StatelessWidget {
   Widget _buildSection(
     BuildContext context,
     List<EntityChangeBase> changes,
-    ConflictSectionType sectionType,
+    Type entityType,
     MessageContext messageContext,
   ) {
-    if (changes.isEmpty) return const SizedBox.shrink();
+    if (changes.isEmpty) {
+      return const SizedBox.shrink();
+    }
     final plan = context.tripEntityUpdatePlan<T>();
-    if (plan == null) return const SizedBox.shrink();
+    if (plan == null) {
+      return const SizedBox.shrink();
+    }
 
     return OptimizedEntityChangeSection<T>(
-      sectionType: sectionType,
+      entityType: entityType,
       plan: plan,
       messageContext: messageContext,
       onTimeRangeUpdated: (change) {
@@ -274,21 +284,15 @@ class _DynamicConflictSections<T extends TripEntity> extends StatelessWidget {
   }
 }
 
-/// Expenses section – rebuilds only when [PlanUpdated] or [PlanCleared]
-/// includes [ConflictSection.expenses].
-class _ExpensesSectionSelector<T extends TripEntity> extends StatelessWidget {
+/// Expenses section – rebuilds when [ConflictPlanUpdated] is emitted.
+class _ExpensesSectionSelector<T extends TripEntity<Enum>>
+    extends StatelessWidget {
   const _ExpensesSectionSelector();
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<TripEntityEditorBloc<T>, TripEntityEditorState<T>>(
-      buildWhen: (_, current) {
-        if (current is PlanCleared<T>) return true;
-        if (current is PlanUpdated<T>) {
-          return current.affectedSections.contains(ConflictSection.expenses);
-        }
-        return false;
-      },
+      buildWhen: (_, current) => current is ConflictPlanUpdated<T>,
       builder: (context, _) {
         final plan = context.tripEntityUpdatePlan<T>();
         if (plan == null ||

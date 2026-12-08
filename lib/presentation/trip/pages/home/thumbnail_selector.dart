@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:wandrr/asset_manager/assets.gen.dart';
 import 'package:wandrr/asset_manager/extension.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/widgets/dialog.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/widgets/unified_trip_dialog.dart';
 
 const double _kSelectedImageScaleFactor = 1.18;
@@ -45,9 +45,9 @@ class TripThumbnailCarouselSelector extends StatefulWidget {
   final ValueChanged<String> onChanged;
 
   const TripThumbnailCarouselSelector({
-    Key? key,
     required this.selectedThumbnailTag,
     required this.onChanged,
+    Key? key,
   }) : super(key: key);
 
   @override
@@ -110,7 +110,8 @@ class _TripThumbnailCarouselSelectorState
             },
             child: AnimatedScale(
               scale: scale,
-              duration: const Duration(milliseconds: 200),
+              duration: const Duration(milliseconds: 400),
+              curve: Curves.elasticOut,
               child: _createThumbnail(selected, index, unselectedImageSize),
             ),
           );
@@ -141,7 +142,7 @@ class _TripThumbnailCarouselSelectorState
       bool selected, int index, double unselectedImageSize) {
     final horizontalSpacing = context.horizontalSpacing;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(milliseconds: 300),
       margin: EdgeInsets.symmetric(
         horizontal: horizontalSpacing / 2,
         vertical: selected
@@ -150,14 +151,27 @@ class _TripThumbnailCarouselSelectorState
       ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(_kThumbnailContainerBorderRadius),
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primary
+                      .withValues(alpha: 0.3),
+                  blurRadius: 12,
+                  spreadRadius: 2,
+                )
+              ]
+            : null,
         border: selected
             ? Border.all(
-                color: context.isLightTheme
-                    ? Colors.black
-                    : Colors.white, // Sharp contrast border
-                width: 4,
+                color: Theme.of(context).colorScheme.primary,
+                width: 3,
               )
-            : null,
+            : Border.all(
+                color: Colors.transparent,
+                width: 3,
+              ),
       ),
       clipBehavior: Clip.hardEdge,
       child: thumbnails[index].image(
@@ -181,9 +195,9 @@ class _TripThumbnailCarouselSelectorState
 
 class ThumbnailPicker extends StatelessWidget {
   ThumbnailPicker({
-    super.key,
     required this.tripMetaDataFacade,
     required this.widgetContext,
+    super.key,
   });
 
   final TripMetadataFacade tripMetaDataFacade;

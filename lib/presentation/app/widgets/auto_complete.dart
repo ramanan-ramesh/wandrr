@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:wandrr/presentation/app/theming/app_colors.dart';
 
 class PlatformAutoComplete<T extends Object> extends StatefulWidget {
   final FutureOr<Iterable<T>> Function(String searchValue) optionsBuilder;
@@ -17,7 +18,7 @@ class PlatformAutoComplete<T extends Object> extends StatefulWidget {
 
   static const _defaultAutoCompleteHintText = 'e.g. Paris, Hawaii...';
 
-  PlatformAutoComplete({
+  const PlatformAutoComplete({
     required this.optionsBuilder,
     required this.listItem,
     super.key,
@@ -42,6 +43,9 @@ class _PlatformAutoCompleteState<T extends Object>
   // --- Debouncer State ---
   Timer? _debounce;
   Completer<Iterable<T>>? _completer;
+
+  // Stores the last query text that a timer was set for.
+  // This is the key to fixing the RawAutocomplete bug.
   String? _lastQueryForTimer;
 
   // --- Disposal guard ---
@@ -93,7 +97,9 @@ class _PlatformAutoCompleteState<T extends Object>
       final newItem = widget.selectedItem;
       _internalSelectedItem = newItem;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_disposed) return;
+        if (_disposed) {
+          return;
+        }
         if (newItem != null) {
           final text = _getDisplayString(newItem);
           if (_textEditingController.text != text) {
@@ -106,9 +112,11 @@ class _PlatformAutoCompleteState<T extends Object>
 
   Future<Iterable<T>> _debouncedOptionsBuilder(
       TextEditingValue textEditingValue) async {
-    if (_disposed) return <T>[];
+    if (_disposed) {
+      return <T>[];
+    }
 
-    final String query = textEditingValue.text;
+    final query = textEditingValue.text;
 
     if (query.isEmpty) {
       return <T>[];
@@ -138,20 +146,26 @@ class _PlatformAutoCompleteState<T extends Object>
       _completer!.complete(<T>[]);
     }
 
-    final Completer<Iterable<T>> completer = Completer<Iterable<T>>();
+    final completer = Completer<Iterable<T>>();
     _completer = completer;
     _lastQueryForTimer = query;
 
     _debounce = Timer(const Duration(milliseconds: 500), () async {
-      if (_disposed) return;
+      if (_disposed) {
+        return;
+      }
       try {
         final results = await widget.optionsBuilder(query);
-        if (_disposed) return;
+        if (_disposed) {
+          return;
+        }
         if (completer == _completer && !completer.isCompleted) {
           completer.complete(results);
         }
       } catch (e) {
-        if (_disposed) return;
+        if (_disposed) {
+          return;
+        }
         if (completer == _completer && !completer.isCompleted) {
           completer.completeError(e);
         }
@@ -200,7 +214,9 @@ class _PlatformAutoCompleteState<T extends Object>
               if (!_focusListenerAttached) {
                 _focusListenerAttached = true;
                 focusNode.addListener(() {
-                  if (_disposed) return;
+                  if (_disposed) {
+                    return;
+                  }
                   if (!focusNode.hasFocus && _internalSelectedItem != null) {
                     _textEditingController.text =
                         _getDisplayString(_internalSelectedItem!);
@@ -213,7 +229,9 @@ class _PlatformAutoCompleteState<T extends Object>
                 final expected = _getDisplayString(_internalSelectedItem!);
                 if (_textEditingController.text != expected) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (_disposed) return;
+                    if (_disposed) {
+                      return;
+                    }
                     if (_textEditingController.text != expected) {
                       _textEditingController.text = expected;
                     }
@@ -231,6 +249,8 @@ class _PlatformAutoCompleteState<T extends Object>
                     ),
                   Expanded(
                     child: TextFormField(
+                      scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
+                      key: const ValueKey('PlatformAutoComplete_TextField'),
                       controller: _textEditingController,
                       focusNode: _focusNode,
                       style: Theme.of(context).textTheme.labelLarge ??
@@ -252,28 +272,53 @@ class _PlatformAutoCompleteState<T extends Object>
                 AutocompleteOnSelected<T> onSelected, Iterable<T> options) {
               final width =
                   widget.optionsViewWidth ?? _constraints?.maxWidth ?? 300.0;
+              final theme = Theme.of(context);
+              final isLight = theme.brightness == Brightness.light;
               return Align(
                 alignment: Alignment.topLeft,
-                child: Material(
-                  elevation: 4.0,
-                  child: Container(
-                    color: Theme.of(context).dialogTheme.backgroundColor,
-                    width: width,
-                    child: ListView.separated(
-                      padding: EdgeInsets.zero,
-                      shrinkWrap: true,
-                      itemBuilder: (BuildContext context, int index) {
-                        final option = options.elementAt(index);
-                        return InkWell(
-                          onTap: () => onSelected(option),
-                          child: Builder(
-                            builder: (BuildContext context) =>
-                                widget.listItem(option),
-                          ),
-                        );
-                      },
-                      separatorBuilder: (context, index) => const Divider(),
-                      itemCount: options.length,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, child) => Opacity(
+                    opacity: value,
+                    child: Transform.translate(
+                      offset: Offset(0, (1 - value) * -6),
+                      child: child,
+                    ),
+                  ),
+                  child: Material(
+                    elevation: 8.0,
+                    shadowColor: (isLight ? AppColors.neutral900 : Colors.black)
+                        .withValues(alpha: 0.18),
+                    color: theme.colorScheme.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: width,
+                          maxHeight: 300,
+                        ),
+                        child: ListView.builder(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          shrinkWrap: true,
+                          itemCount: options.length,
+                          itemBuilder: (BuildContext context, int index) {
+                            final option = options.elementAt(index);
+                            return InkWell(
+                              key: const ValueKey(
+                                  'PlatformAutoComplete_ListTile'),
+                              onTap: () => onSelected(option),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Builder(
+                                builder: (BuildContext context) =>
+                                    widget.listItem(option),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                     ),
                   ),
                 ),

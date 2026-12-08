@@ -1,32 +1,35 @@
-import 'package:wandrr/data/trip/models/itinerary/sight.dart';
-import 'package:wandrr/data/trip/models/services/entity_change.dart';
-import 'package:wandrr/data/trip/models/services/time_range.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/entity_change.dart';
 
 abstract class TripEntityEditorEvent {
   const TripEntityEditorEvent();
 }
 
-/// Time range changed on the primary entity.
-class UpdateEntityTimeRange<T extends TripEntity>
-    extends TripEntityEditorEvent {
-  final TimeRange range;
-
-  const UpdateEntityTimeRange(this.range);
+/// Unified update event for Stay, Sights (ItineraryPlanData), and TripMetadata.
+/// The bloc reads time ranges directly from `editableEntity` (already mutated
+/// by the editor) and runs conflict detection. Also handles non-time field
+/// changes (validation refresh).
+class UpdateEntity<T extends TripEntity<Enum>> extends TripEntityEditorEvent {
+  const UpdateEntity();
 }
 
-/// Time range changed on a transit journey (which has multiple legs).
-class UpdateJourneyTimeRange extends TripEntityEditorEvent {
+/// Unified update event for transit journeys.
+/// Carries all current in-memory legs so the bloc can validate cross-leg
+/// sequence and individual legs before running conflict detection.
+/// The bloc instantiates the journey service internally from tripData.
+///
+/// [removedLegIds] — IDs of legs that have been staged for deletion in the
+/// editor but not yet written to Firestore.  They must be excluded from the
+/// conflict scanner so that a leg whose time now overlaps a *deleted* leg does
+/// not produce a spurious conflict.
+class UpdateJourney extends TripEntityEditorEvent {
   final List<TransitFacade> legs;
 
-  const UpdateJourneyTimeRange(this.legs);
-}
+  /// IDs of legs removed in this editing session (staged, not yet persisted).
+  final Set<String> removedLegIds;
 
-/// Time range changed on a conflicted entity.
-class UpdateSightsTimeRange extends TripEntityEditorEvent {
-  final List<SightFacade> sights;
-  UpdateSightsTimeRange(this.sights);
+  const UpdateJourney(this.legs, {this.removedLegIds = const {}});
 }
 
 class UpdateConflictedEntityTimeRange extends TripEntityEditorEvent {

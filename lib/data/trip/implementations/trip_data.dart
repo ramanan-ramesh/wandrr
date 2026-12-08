@@ -3,23 +3,20 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:wandrr/data/store/implementations/firestore_model_collection.dart';
 import 'package:wandrr/data/store/models/model_collection.dart';
-import 'package:wandrr/data/trip/implementations/budgeting/budgeting_module.dart';
 import 'package:wandrr/data/trip/implementations/collection_names.dart';
 import 'package:wandrr/data/trip/implementations/itinerary/itinerary_collection.dart';
-import 'package:wandrr/data/trip/implementations/services/trip_data_update_plan_service.dart';
 import 'package:wandrr/data/trip/models/api_service.dart';
 import 'package:wandrr/data/trip/models/api_services_repository.dart';
-import 'package:wandrr/data/trip/models/budgeting/budgeting_module.dart';
-import 'package:wandrr/data/trip/models/budgeting/currency_data.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense.dart';
 import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
-import 'package:wandrr/data/trip/models/services/trip_entity_update_plan.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_data.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/trip_entity_update_plan.dart';
+import 'package:wandrr/data/trip/services/trip_data_update_plan_service.dart';
 
-import 'budgeting/expense.dart';
+import 'expense.dart';
 import 'lodging.dart';
 import 'transit.dart';
 import 'trip_metadata.dart';
@@ -27,9 +24,7 @@ import 'trip_metadata.dart';
 class TripDataModelImplementation extends TripDataModelEventHandler {
   static TripDataModelImplementation createInstance(
       TripMetadataFacade tripMetadata,
-      ApiServicesRepositoryFacade apiServicesRepository,
-      String currentUserName,
-      Iterable<CurrencyData> supportedCurrencies) {
+      ApiServicesRepositoryFacade apiServicesRepository) {
     var tripMetadataModelImplementation =
         TripMetadataModelImplementation.fromModelFacade(
             tripMetadataModelFacade: tripMetadata);
@@ -67,25 +62,15 @@ class TripDataModelImplementation extends TripDataModelEventHandler {
         lodgingCollection: lodgingModelCollection,
         tripMetadata: tripMetadata);
 
-    var budgetingModule = BudgetingModule.createInstance(
-        transitModelCollection,
-        lodgingModelCollection,
-        expenseModelCollection,
-        apiServicesRepository.currencyConverter,
-        tripMetadataModelImplementation.budget.currency,
-        supportedCurrencies,
-        tripMetadataModelImplementation.contributors,
-        currentUserName,
-        itineraries);
-
-    return TripDataModelImplementation._(
+    final instance = TripDataModelImplementation._(
         tripMetadataModelImplementation,
         transitModelCollection,
         lodgingModelCollection,
         expenseModelCollection,
         itineraries,
-        apiServicesRepository.currencyConverter,
-        budgetingModule);
+        apiServicesRepository.currencyConverter);
+
+    return instance;
   }
 
   @override
@@ -107,9 +92,6 @@ class TripDataModelImplementation extends TripDataModelEventHandler {
       _tripMetadataModelImplementation.clone();
   final TripMetadataModelImplementation _tripMetadataModelImplementation;
 
-  @override
-  final BudgetingModuleEventHandler budgetingModule;
-
   final StreamController<bool> _isFullyLoadedController =
       StreamController<bool>.broadcast(sync: true);
 
@@ -120,6 +102,10 @@ class TripDataModelImplementation extends TripDataModelEventHandler {
 
   @override
   bool get isFullyLoadedValue => _isFullyLoadedValue;
+
+  /// Subscriptions to each sub-collection's onLoaded stream so we can cancel
+  /// them in dispose and avoid callbacks on a destroyed object.
+  final List<StreamSubscription> _loadedSubscriptions = [];
 
   late final TripEntityDataUpdatePlanService _updatePlanService;
 
@@ -138,24 +124,19 @@ class TripDataModelImplementation extends TripDataModelEventHandler {
   Future updateTripMetadata(TripMetadataFacade tripMetadata) async {
     // This method now only updates the local metadata copy
     // For full rebalancing, use applyUpdatePlan() with a TripMetadataUpdatePlan
-    var didCurrencyChange = _tripMetadataModelImplementation.budget.currency !=
-        tripMetadata.budget.currency;
-
-    if (didCurrencyChange) {
-      budgetingModule.updateCurrency(tripMetadata.budget.currency);
-      await budgetingModule.recalculateTotalExpenditure();
-    }
-
     _tripMetadataModelImplementation.copyWith(tripMetadata);
   }
 
   @override
   Future dispose() async {
+    for (final s in _loadedSubscriptions) {
+      await s.cancel();
+    }
+    _loadedSubscriptions.clear();
     await transitCollection.dispose();
     await lodgingCollection.dispose();
     await expenseCollection.dispose();
     await itineraryCollection.dispose();
-    await budgetingModule.dispose();
     await _isFullyLoadedController.close();
   }
 
@@ -165,26 +146,27 @@ class TripDataModelImplementation extends TripDataModelEventHandler {
       this.lodgingCollection,
       this.expenseCollection,
       this.itineraryCollection,
-      this.currencyConverter,
-      this.budgetingModule)
+      this.currencyConverter)
       : _tripMetadataModelImplementation = tripMetadata {
+    _loadedSubscriptions
+      ..add(transitCollection.onLoaded.listen(checkLoadedStatus))
+      ..add(lodgingCollection.onLoaded.listen(checkLoadedStatus))
+      ..add(expenseCollection.onLoaded.listen(checkLoadedStatus))
+      ..add(itineraryCollection.onLoaded.listen(checkLoadedStatus));
+    checkLoadedStatus(null);
     _updatePlanService = TripEntityDataUpdatePlanService(
       transitCollection: transitCollection,
       lodgingCollection: lodgingCollection,
       expenseCollection: expenseCollection,
       itineraryCollection: itineraryCollection,
-      budgetingModule: budgetingModule,
     );
-    transitCollection.onLoaded.listen(checkLoadedStatus);
-    lodgingCollection.onLoaded.listen(checkLoadedStatus);
-    expenseCollection.onLoaded.listen(checkLoadedStatus);
-    checkLoadedStatus(null);
   }
 
   void checkLoadedStatus(_) {
     _isFullyLoadedValue = transitCollection.isLoaded &&
         lodgingCollection.isLoaded &&
-        expenseCollection.isLoaded;
+        expenseCollection.isLoaded &&
+        itineraryCollection.isLoaded;
     _isFullyLoadedController.add(_isFullyLoadedValue);
   }
 }

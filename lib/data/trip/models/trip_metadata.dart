@@ -1,11 +1,12 @@
 import 'package:equatable/equatable.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 
 import 'budgeting/money.dart';
 
 // ignore: must_be_immutable
 class TripMetadataFacade extends Equatable
-    implements TripEntity<TripMetadataFacade> {
+    implements TripEntity<TripMetadataValidationError> {
   @override
   String? id;
 
@@ -67,16 +68,33 @@ class TripMetadataFacade extends Equatable
   }
 
   @override
-  bool validate() {
-    var hasValidName = name.isNotEmpty;
-    var hasValidDateRange = endDate != null &&
-        startDate != null &&
-        endDate!.compareTo(startDate!) >= 0;
-
-    return hasValidName && hasValidDateRange;
+  Iterable<TripMetadataValidationError> getValidationErrors() {
+    final errors = <TripMetadataValidationError>[];
+    if (name.isEmpty) {
+      errors.add(TripMetadataValidationError.missingTitle);
+    }
+    if (startDate == null) {
+      errors.add(TripMetadataValidationError.missingStartDate);
+    }
+    if (endDate == null) {
+      errors.add(TripMetadataValidationError.missingEndDate);
+    }
+    if (startDate != null && endDate != null && endDate!.isBefore(startDate!)) {
+      errors.add(TripMetadataValidationError.invalidDateRange);
+    }
+    return errors;
   }
 
+  // Sort contributors before comparison so order differences (e.g. from
+  // different Firestore read orders) don't produce false inequality.
   @override
-  List<Object?> get props =>
-      [id, startDate, endDate, name, contributors, budget];
+  List<Object?> get props => [
+        id,
+        startDate,
+        endDate,
+        name,
+        ([...contributors]..sort()),
+        budget,
+        thumbnailTag
+      ];
 }

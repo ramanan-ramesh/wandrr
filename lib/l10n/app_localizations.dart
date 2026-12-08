@@ -298,6 +298,12 @@ abstract class AppLocalizations {
   /// **'Checklists'**
   String get checklists;
 
+  /// No description provided for @clearTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear Time'**
+  String get clearTime;
+
   /// No description provided for @checklist.
   ///
   /// In en, this message translates to:
@@ -1071,6 +1077,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Past Trips'**
   String get pastTrips;
+
+  /// No description provided for @printTrip.
+  ///
+  /// In en, this message translates to:
+  /// **'Print Trip'**
+  String get printTrip;
+
+  /// No description provided for @documentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Document Title'**
+  String get documentTitle;
+
+  /// No description provided for @sectionsToInclude.
+  ///
+  /// In en, this message translates to:
+  /// **'Include in PDF'**
+  String get sectionsToInclude;
+
+  /// No description provided for @sightsPlaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Sights / Places'**
+  String get sightsPlaces;
+
+  /// No description provided for @transitOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Transit'**
+  String get transitOptions;
+
+  /// No description provided for @includeInterCityTransit.
+  ///
+  /// In en, this message translates to:
+  /// **'Inter-city travels'**
+  String get includeInterCityTransit;
+
+  /// No description provided for @includeIntraCityTransit.
+  ///
+  /// In en, this message translates to:
+  /// **'Intra-city travels'**
+  String get includeIntraCityTransit;
+
+  /// No description provided for @selectTransits.
+  ///
+  /// In en, this message translates to:
+  /// **'Select transits'**
+  String get selectTransits;
+
+  /// No description provided for @allTransitsSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'All transits selected'**
+  String get allTransitsSelected;
+
+  /// No description provided for @nTransitsSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} transits selected'**
+  String nTransitsSelected(int count);
+
+  /// No description provided for @generatePdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Generate PDF'**
+  String get generatePdf;
+
+  /// No description provided for @generatingPdf.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating…'**
+  String get generatingPdf;
+
+  /// No description provided for @pdfGenerationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to generate PDF'**
+  String get pdfGenerationFailed;
+
+  /// No description provided for @tripCreationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong while creating your trip. Please try again.'**
+  String get tripCreationFailed;
+
+  /// No description provided for @mergeLegs.
+  ///
+  /// In en, this message translates to:
+  /// **'Merge legs'**
+  String get mergeLegs;
+
+  /// No description provided for @showLegs.
+  ///
+  /// In en, this message translates to:
+  /// **'Show legs'**
+  String get showLegs;
+
+  /// No description provided for @nLegs.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} legs'**
+  String nLegs(int count);
+
+  /// No description provided for @tripDataLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading trip data…'**
+  String get tripDataLoading;
+
+  /// No description provided for @noTransitsAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No transits available'**
+  String get noTransitsAvailable;
+
+  /// No description provided for @openTripFirstToPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the trip first to print it'**
+  String get openTripFirstToPrint;
+
+  /// No description provided for @changeThumbnail.
+  ///
+  /// In en, this message translates to:
+  /// **'Change thumbnail'**
+  String get changeThumbnail;
+
+  /// No description provided for @tripStatusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get tripStatusActive;
+
+  /// No description provided for @tripStatusTomorrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Tomorrow'**
+  String get tripStatusTomorrow;
+
+  /// No description provided for @tripStatusInDays.
+  ///
+  /// In en, this message translates to:
+  /// **'In {count} days'**
+  String tripStatusInDays(int count);
+
+  /// No description provided for @startYourAdventure.
+  ///
+  /// In en, this message translates to:
+  /// **'Start your adventure'**
+  String get startYourAdventure;
+
+  /// No description provided for @noTripsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan your first trip and make memories that last a lifetime.'**
+  String get noTripsSubtitle;
+
+  /// No description provided for @debt.
+  ///
+  /// In en, this message translates to:
+  /// **'Debt'**
+  String get debt;
+
+  /// No description provided for @breakdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Breakdown'**
+  String get breakdown;
+
+  /// No description provided for @noEventsScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'No events scheduled for this day'**
+  String get noEventsScheduled;
 }
 
 class _AppLocalizationsDelegate

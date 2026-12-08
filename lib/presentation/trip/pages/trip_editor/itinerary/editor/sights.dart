@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/itinerary/sight.dart';
+import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/editor_theme.dart';
@@ -24,11 +25,11 @@ class ItinerarySightsEditor extends StatefulWidget {
   final int? initialExpandedIndex;
 
   const ItinerarySightsEditor({
-    super.key,
     required this.sights,
     required this.onSightsChanged,
     required this.onSightTimesChanged,
     required this.day,
+    super.key,
     this.initialExpandedIndex,
   });
 
@@ -105,14 +106,14 @@ class _ItinerarySightsEditorState extends State<ItinerarySightsEditor> {
                   children: [
                     const Icon(Icons.access_time, size: 16),
                     const SizedBox(width: 4),
-                    Text(_formatTime(s.visitTime!),
+                    Text(_formatTime(_displayVisitTime(s)!),
                         style: Theme.of(ctx).textTheme.labelSmall),
                   ],
                 )
               : const SizedBox.shrink(),
           accentColorBuilder: (s) =>
               s.name.isNotEmpty ? AppColors.success : AppColors.error,
-          isValidBuilder: (s) => s.validate(),
+          isValidBuilder: (s) => s.getValidationErrors().isEmpty,
           expandedBuilder: (ctx, index, sight, notifyParent) =>
               _buildSightEditor(ctx, sight, notifyParent),
           initialExpandedIndex: widget.initialExpandedIndex,
@@ -123,6 +124,29 @@ class _ItinerarySightsEditorState extends State<ItinerarySightsEditor> {
 
   String _formatTime(DateTime dt) =>
       '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+  DateTime? _displayVisitTime(SightFacade sight) {
+    if (sight.visitTime == null) {
+      return null;
+    }
+    return LocationTimezoneDateTime.decodeUtcToWallClock(
+      storedDateTime: sight.visitTime!,
+      location: sight.location,
+    );
+  }
+
+  RelativeRect _getButtonPosition(BuildContext context) {
+    final button = context.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final offset = button.localToGlobal(Offset.zero, ancestor: overlay);
+    return RelativeRect.fromLTRB(
+      offset.dx,
+      offset.dy + button.size.height,
+      overlay.size.width - offset.dx - button.size.width,
+      overlay.size.height - offset.dy - button.size.height,
+    );
+  }
 
   Widget _buildSightEditor(
       BuildContext context, SightFacade sight, VoidCallback notifyParent) {
@@ -166,6 +190,13 @@ class _ItinerarySightsEditorState extends State<ItinerarySightsEditor> {
         PlatformGeoLocationAutoComplete(
           selectedLocation: sight.location,
           onLocationSelected: (loc) {
+            if (sight.visitTime != null) {
+              sight.visitTime = LocationTimezoneDateTime.retargetStoredDateTime(
+                storedDateTime: sight.visitTime!,
+                oldLocation: sight.location,
+                newLocation: loc,
+              );
+            }
             sight.location = loc;
             notifyParent();
           },
@@ -176,8 +207,9 @@ class _ItinerarySightsEditorState extends State<ItinerarySightsEditor> {
 
   Widget _buildTimeSection(
       BuildContext context, SightFacade sight, VoidCallback notifyParent) {
-    final timeOfDay = sight.visitTime != null
-        ? TimeOfDay.fromDateTime(sight.visitTime!)
+    final visitTimeForDisplay = _displayVisitTime(sight);
+    final timeOfDay = visitTimeForDisplay != null
+        ? TimeOfDay.fromDateTime(visitTimeForDisplay)
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,47 +221,98 @@ class _ItinerarySightsEditorState extends State<ItinerarySightsEditor> {
                 ? AppColors.brandPrimary
                 : AppColors.brandPrimaryLight),
         const SizedBox(height: _kSpacingMedium),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (sight.location != null)
               TimezoneIndicator(location: sight.location!),
-            if (sight.location != null)
-              const SizedBox(
-                width: _kSpacingMedium,
+            // Combined set/clear time button
+            OutlinedButton.icon(
+              icon: Icon(
+                timeOfDay == null
+                    ? Icons.access_time
+                    : Icons.access_time_filled_rounded,
+                size: 18,
               ),
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.access_time),
-                label: Text(timeOfDay == null
+              label: Text(
+                timeOfDay == null
                     ? context.localizations.setTime
-                    : timeOfDay.format(context)),
-                onPressed: () async {
-                  final picked = await showTimePicker(
-                    context: context,
-                    initialTime: timeOfDay ?? TimeOfDay.now(),
-                    builder: (context, child) => Theme(
-                      data: Theme.of(context),
-                      child: child!,
-                    ),
-                  );
-                  if (picked != null) {
-                    final d = sight.day;
-                    sight.visitTime = DateTime(
-                        d.year, d.month, d.day, picked.hour, picked.minute);
-                    notifyParent();
-                  }
-                },
+                    : timeOfDay.format(context),
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            const SizedBox(width: _kSpacingMedium),
-            IconButton(
-              onPressed: timeOfDay == null
-                  ? null
-                  : () {
-                      sight.visitTime = null;
-                      notifyParent();
-                    },
-              icon: const Icon(Icons.clear_rounded),
+              onPressed: () async {
+                // If time is set, show a menu: edit or clear
+                if (timeOfDay != null) {
+                  final action = await showMenu<String>(
+                    context: context,
+                    position: _getButtonPosition(context),
+                    items: [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.edit_rounded, size: 18),
+                            const SizedBox(width: 8),
+                            Text(context.localizations.setTime),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'clear',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.clear_rounded, size: 18),
+                            const SizedBox(width: 8),
+                            Text(context.localizations.clearTime),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                  if (action == 'clear') {
+                    sight.visitTime = null;
+                    notifyParent();
+                    return;
+                  }
+                  if (action != 'edit') {
+                    return;
+                  }
+                }
+                if (!mounted || !context.mounted) {
+                  return;
+                }
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: timeOfDay ?? TimeOfDay.now(),
+                  builder: (context, child) => Theme(
+                    data: Theme.of(context),
+                    child: child!,
+                  ),
+                );
+                if (!mounted || !context.mounted) {
+                  return;
+                }
+                if (picked != null) {
+                  final d = sight.day;
+                  final wallClock = DateTime(
+                    d.year,
+                    d.month,
+                    d.day,
+                    picked.hour,
+                    picked.minute,
+                  );
+                  sight.visitTime =
+                      LocationTimezoneDateTime.encodeWallClockToUtc(
+                    wallClock: wallClock,
+                    location: sight.location,
+                  );
+                  notifyParent();
+                }
+              },
             ),
           ],
         ),
@@ -346,7 +429,7 @@ class _SightTitleFieldState extends State<_SightTitleField> {
         ),
         filled: true,
       ),
-      scrollPadding: const EdgeInsets.only(bottom: 250),
+      scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
     );
   }
 }

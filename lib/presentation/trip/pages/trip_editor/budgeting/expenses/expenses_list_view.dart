@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/bloc.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/blocs/trip/states.dart';
@@ -12,7 +11,9 @@ import 'package:wandrr/data/trip/models/budgeting/expense_sort_options.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/app/widgets/text.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/budgeting/expenses/readonly_expense.dart';
+import 'package:wandrr/presentation/trip/pages/trip_editor/trip_editor_constants.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
 import 'package:wandrr/presentation/trip/widgets/shimmer_placeholder.dart';
 import 'package:wandrr/presentation/trip/widgets/trip_entity_update_handler.dart';
@@ -41,19 +42,19 @@ class _ExpenseListViewState extends State<ExpenseListView> {
   static const double _kSortRowVerticalPadding = 12.0;
   static const double _kSortRowHorizontalPadding = 16.0;
   static const double _kEmptyListHeight = 200.0;
-  static const double _kListItemBorderRadius = 23.0;
+  static const double _kListItemBorderRadius = 12.0;
   static const double _kListItemVerticalPadding = 7.0;
   static const double _kListItemHorizontalPadding = 4.0;
   static const double _kToggleMinHeight = 40.0;
   static const double _kToggleMinWidth = 48.0;
   static const double _kIconSpacing = 4.0;
-  static const double _kLoadingIndicatorSize = 68.0;
 
   @override
   Widget build(BuildContext context) {
     _initializeCategoryNames();
     final sortDropdown = _buildSortToggleRow();
     return Column(
+      key: const ValueKey('ExpenseListView_Root_Column'),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -102,13 +103,17 @@ class _ExpenseListViewState extends State<ExpenseListView> {
 
   Widget _buildSortToggleRow() {
     return Row(
+      key: const ValueKey('SortControls_Row'),
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Expanded(
-          child: BudgetTile(),
+        const Expanded(
+          child: BudgetTile(
+            key: ValueKey('ExpenseListView_BudgetTile'),
+          ),
         ),
         const SizedBox(width: 8),
         ToggleButtons(
+          key: const ValueKey('ExpenseListView_Sorting_ToggleButtons'),
           isSelected: [
             _selectedSortOption == ExpenseSortOption.lowToHighCost ||
                 _selectedSortOption == ExpenseSortOption.highToLowCost,
@@ -125,6 +130,7 @@ class _ExpenseListViewState extends State<ExpenseListView> {
             Padding(
               padding: const EdgeInsets.all(3.0),
               child: Row(
+                key: const ValueKey('ExpenseListView_SortByCost_Row'),
                 children: [
                   const Icon(Icons.attach_money_rounded),
                   const SizedBox(width: _kIconSpacing),
@@ -143,6 +149,7 @@ class _ExpenseListViewState extends State<ExpenseListView> {
             Padding(
               padding: const EdgeInsets.all(3.0),
               child: Row(
+                key: const ValueKey('ExpenseListView_SortByDate_Row'),
                 children: [
                   const Icon(Icons.calendar_today_rounded),
                   const SizedBox(width: _kIconSpacing),
@@ -180,24 +187,21 @@ class _ExpenseListViewState extends State<ExpenseListView> {
   }
 
   Widget _buildLoading() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: _kLoadingIndicatorSize,
-            height: _kLoadingIndicatorSize,
-            child: CircularProgressIndicator(
-              strokeWidth: 5,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            context.localizations.loading,
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-        ],
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(
+        vertical: _kListItemVerticalPadding,
+        horizontal: _kListItemHorizontalPadding,
+      ),
+      itemCount: 4,
+      itemBuilder: (_, i) => Padding(
+        padding: const EdgeInsets.symmetric(
+          vertical: _kListItemVerticalPadding,
+          horizontal: _kListItemHorizontalPadding,
+        ),
+        child: ShimmerPlaceholder(
+          height: 70,
+          borderRadius: BorderRadius.circular(_kListItemBorderRadius),
+        ),
       ),
     );
   }
@@ -240,6 +244,9 @@ class _ExpenseListViewState extends State<ExpenseListView> {
         ? _expenses.length
         : (_expenses.length < 3 ? 3 : _expenses.length + 1);
     return ListView.builder(
+      key: const ValueKey('ExpensesListView_ListView'),
+      padding: const EdgeInsets.only(
+          bottom: TripEditorPageConstants.fabContentPaddingBig),
       itemCount: itemCount,
       itemBuilder: (context, index) {
         if (!isLoaded && index >= _expenses.length) {
@@ -306,7 +313,7 @@ class _ExpenseListViewState extends State<ExpenseListView> {
       setState(() {
         _selectedSortOption = newSortOption;
         _animationToken++;
-        _sortingFuture = context.activeTrip.budgetingModule
+        _sortingFuture = context.budgetingService
             .sortExpenses(_expenses, _selectedSortOption);
       });
     }
@@ -329,9 +336,9 @@ class _ExpenseListViewState extends State<ExpenseListView> {
   void _refreshExpenses() {
     final activeTrip = context.activeTrip;
     final list = <ExpenseBearingTripEntity>[];
-    list.addAll(activeTrip.expenseCollection.collectionItems);
-    list.addAll(activeTrip.transitCollection.collectionItems);
-    list.addAll(activeTrip.lodgingCollection.collectionItems);
+    list.addAll(activeTrip.expenseCollection.items);
+    list.addAll(activeTrip.transitCollection.items);
+    list.addAll(activeTrip.lodgingCollection.items);
     list.addAll(activeTrip.itineraryCollection
         .expand((itineraryPlanData) => itineraryPlanData.planData.sights));
     _expenses = list
@@ -340,8 +347,8 @@ class _ExpenseListViewState extends State<ExpenseListView> {
         )
         .toList();
     _animationToken++;
-    _sortingFuture = context.activeTrip.budgetingModule
-        .sortExpenses(_expenses, _selectedSortOption);
+    _sortingFuture =
+        context.budgetingService.sortExpenses(_expenses, _selectedSortOption);
   }
 
   void _initializeCategoryNames() {
@@ -398,39 +405,53 @@ class _ExpenseListItemState extends State<_ExpenseListItem> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => context.addTripManagementEvent(
-        SelectExpenseBearingTripEntity(tripEntity: _expenseBearingTripEntity),
-      ),
-      child: Material(
-        color: Theme.of(context)
-            .colorScheme
-            .surfaceContainerHighest
-            .withValues(alpha: context.isLightTheme ? 0.96 : 0.98),
-        elevation: 5,
+    final isLight = context.isLightTheme;
+    return Material(
+      color: isLight ? Colors.white : AppColors.darkSurface,
+      elevation: 0,
+      borderRadius:
+          BorderRadius.circular(_ExpenseListViewState._kListItemBorderRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.addTripManagementEvent(
+          SelectExpenseForDetails(tripEntity: _expenseBearingTripEntity),
+        ),
         borderRadius:
             BorderRadius.circular(_ExpenseListViewState._kListItemBorderRadius),
-        shadowColor: AppColors.neutral900.withValues(alpha: 0.10),
+        splashColor:
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
+        highlightColor:
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.05),
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(
                 _ExpenseListViewState._kListItemBorderRadius),
-            border: Border.all(width: 2.2),
+            boxShadow: [
+              BoxShadow(
+                color: isLight
+                    ? Colors.black.withValues(alpha: 0.10)
+                    : Colors.black.withValues(alpha: 0.35),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-          child: TripEntityUpdateHandler<ExpenseBearingTripEntity>(
-            shouldRebuild: (beforeUpdate, afterUpdate) {
-              if (beforeUpdate.id == _expenseBearingTripEntity.id) {
-                _expenseBearingTripEntity = afterUpdate;
-                return true;
-              }
-              return false;
-            },
-            widgetBuilder: (context) {
-              return ReadonlyExpenseListItem(
-                categoryNames: widget.categoryNames,
-                expenseBearingTripEntity: _expenseBearingTripEntity,
-              );
-            },
+          child: IntrinsicHeight(
+            child: TripEntityUpdateHandler<ExpenseBearingTripEntity>(
+              shouldRebuild: (beforeUpdate, afterUpdate) {
+                if (beforeUpdate.id == _expenseBearingTripEntity.id) {
+                  _expenseBearingTripEntity = afterUpdate;
+                  return true;
+                }
+                return false;
+              },
+              widgetBuilder: (context) {
+                return ReadonlyExpenseListItem(
+                  categoryNames: widget.categoryNames,
+                  expenseBearingTripEntity: _expenseBearingTripEntity,
+                );
+              },
+            ),
           ),
         ),
       ),

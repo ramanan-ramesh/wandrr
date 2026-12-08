@@ -2,17 +2,17 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
+import 'package:wandrr/presentation/trip/bloc_extensions.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
 import 'package:wandrr/presentation/trip/widgets/trip_entity_update_handler.dart';
 
 class CollaboratorList extends StatelessWidget {
   static const double _kAvatarRadius = 14;
   static const double _kAvatarOffset = 18.0;
-  static const int _maximumNumberOfAvatarsToShow = 3;
+  static const int _maximumNumberOfAvatarsToShow = 2;
 
   const CollaboratorList({super.key});
 
@@ -20,7 +20,8 @@ class CollaboratorList extends StatelessWidget {
   Widget build(BuildContext context) {
     return TripEntityUpdateHandler<TripMetadataFacade>(
       shouldRebuild: (beforeUpdate, afterUpdate) {
-        return !listEquals(beforeUpdate.contributors, afterUpdate.contributors);
+        return !setEquals(beforeUpdate.contributors.toSet(),
+            afterUpdate.contributors.toSet());
       },
       widgetBuilder: _createCollaboratorsManager,
     );
@@ -39,14 +40,17 @@ class CollaboratorList extends StatelessWidget {
         radius: _kAvatarRadius,
         child: context.activeUser!.photoUrl != null
             ? ClipOval(
-                child: Image(
-                  image: NetworkImage(context.activeUser!.photoUrl!),
+                child: Image.network(
+                  context.activeUser!.photoUrl!,
                   width: _kAvatarRadius * 2,
                   height: _kAvatarRadius * 2,
                   fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) {
+                    return const Icon(Icons.person, size: _kAvatarRadius * 2);
+                  },
                 ),
               )
-            : Icon(Icons.person, size: _kAvatarOffset),
+            : const Icon(Icons.person, size: _kAvatarOffset),
       ),
     ));
 
@@ -63,7 +67,7 @@ class CollaboratorList extends StatelessWidget {
       ..add(Positioned(
         left: numberOfAvatars * _kAvatarRadius,
         child: _createClickableRoundedButton(
-            Icon(
+            const Icon(
               Icons.add_rounded,
               color: Colors.black,
             ),

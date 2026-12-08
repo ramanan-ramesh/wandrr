@@ -119,7 +119,7 @@ class _ExpenditureEditTileState extends State<ExpenditureEditTile>
         ),
         _buildTabBar(context),
         ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: 300, minHeight: 200),
+          constraints: const BoxConstraints(maxHeight: 300, minHeight: 200),
           child: TabBarView(
             controller: _tabController,
             children: [
@@ -133,23 +133,22 @@ class _ExpenditureEditTileState extends State<ExpenditureEditTile>
   }
 
   Widget _createReadonlyExpenditureTile(BuildContext context) {
-    var formattedText = context.activeTrip.budgetingModule
+    var formattedText = context.budgetingService
         .formatCurrency(_totalExpenseValueNotifier.value);
-    var columnItems = <Widget>[
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2.0),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: PlatformTextElements.createSubHeader(
-              context: context,
-              shouldBold: widget.isEditable,
-              text: formattedText),
-        ),
-      ),
-    ];
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
-      children: columnItems,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2.0),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: PlatformTextElements.createSubHeader(
+                context: context,
+                shouldBold: widget.isEditable,
+                text: formattedText),
+          ),
+        ),
+      ],
     );
   }
 

@@ -6,10 +6,6 @@ const double _kHeaderIconBorderRadius = 12.0;
 const double _kHeaderIconPadding = 10.0;
 const double _kHeaderChevronSize = 32.0;
 const double _kHeaderChevronPadding = 6.0;
-const double _kHeaderTitleFontSizeExpanded = 20.0;
-const double _kHeaderTitleFontSizeCollapsed = 18.0;
-const double _kHeaderTitleLetterSpacingExpanded = 0.5;
-const double _kHeaderTitleLetterSpacingCollapsed = 0.2;
 const double _kHeaderBoxShadowBlur = 8.0;
 const double _kHeaderBoxShadowOffsetY = 2.0;
 const double _kHeaderHorizontalPadding = 10.0;
@@ -32,12 +28,14 @@ class SectionHeader extends StatelessWidget {
     required this.isExpanded,
     required this.rotationController,
     required this.onTap,
+    super.key,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = _SectionHeaderColors.fromTheme(theme, isExpanded);
+    final colors =
+        _SectionHeaderColors.fromTheme(theme, isExpanded: isExpanded);
 
     return Material(
       color: Colors.transparent,
@@ -52,14 +50,14 @@ class SectionHeader extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: colors.backgroundGradient,
             borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(_kHeaderCornerRadius),
-              topRight: Radius.circular(_kHeaderCornerRadius),
+              topLeft: const Radius.circular(_kHeaderCornerRadius),
+              topRight: const Radius.circular(_kHeaderCornerRadius),
               bottomLeft: isExpanded
                   ? Radius.zero
-                  : Radius.circular(_kHeaderCornerRadius),
+                  : const Radius.circular(_kHeaderCornerRadius),
               bottomRight: isExpanded
                   ? Radius.zero
-                  : Radius.circular(_kHeaderCornerRadius),
+                  : const Radius.circular(_kHeaderCornerRadius),
             ),
           ),
           child: Row(
@@ -97,24 +95,21 @@ class SectionHeader extends StatelessWidget {
   }
 
   Widget _buildTitle(ThemeData theme, _SectionHeaderColors colors) {
+    final baseStyle =
+        isExpanded ? theme.textTheme.titleLarge : theme.textTheme.titleMedium;
     return Text(
       title,
-      style: theme.textTheme.titleLarge!.copyWith(
+      style: baseStyle?.copyWith(
         fontWeight: isExpanded ? FontWeight.bold : FontWeight.w600,
-        fontSize: isExpanded
-            ? _kHeaderTitleFontSizeExpanded
-            : _kHeaderTitleFontSizeCollapsed,
         color: colors.textColor,
-        letterSpacing: isExpanded
-            ? _kHeaderTitleLetterSpacingExpanded
-            : _kHeaderTitleLetterSpacingCollapsed,
       ),
     );
   }
 
   Widget _buildChevron(_SectionHeaderColors colors) {
     return RotationTransition(
-      turns: rotationController,
+      // rotationController goes 0 → 1; map to 0 → 0.5 turns = 180° rotation.
+      turns: Tween<double>(begin: 0.0, end: 0.5).animate(rotationController),
       child: AnimatedContainer(
         duration: _kChevronAnimationDuration,
         padding: const EdgeInsets.all(_kHeaderChevronPadding),
@@ -149,7 +144,8 @@ class _SectionHeaderColors {
     required this.chevronBgColor,
   });
 
-  factory _SectionHeaderColors.fromTheme(ThemeData theme, bool isExpanded) {
+  factory _SectionHeaderColors.fromTheme(ThemeData theme,
+      {required bool isExpanded}) {
     final isDark = theme.brightness == Brightness.dark;
     final headerColor = isExpanded
         ? AppColors.brandPrimary

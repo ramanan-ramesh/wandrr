@@ -13,7 +13,9 @@ class FlightDetailsEditor extends StatefulWidget {
   final Function(String?) onOperatorChanged;
 
   const FlightDetailsEditor(
-      {required this.initialOperator, required this.onOperatorChanged});
+      {required this.initialOperator,
+      required this.onOperatorChanged,
+      super.key});
 
   @override
   State<FlightDetailsEditor> createState() => _FlightDetailsEditorState();
@@ -22,11 +24,8 @@ class FlightDetailsEditor extends StatefulWidget {
 class _FlightDetailsEditorState extends State<FlightDetailsEditor>
     with SingleTickerProviderStateMixin {
   // UI styling constants (reused only)
-  static const double _kListTileBorderRadius = 6.0;
   static const double _kListTileHorizontalPadding = 8.0;
   static const double _kListTileVerticalPadding = 4.0;
-  static const double _kFlightNumberFontSize = 16.0;
-  static const double _kSeparatorFontSize = 18.0;
   static const double _kFlightNumberLetterSpacing = 1.2;
   static const double _kFlightNumberInputHorizontalPadding = 12.0;
   static const double _kFlightNumberInputVerticalPadding = 10.0;
@@ -147,27 +146,61 @@ class _FlightDetailsEditorState extends State<FlightDetailsEditor>
         setState(() {});
       },
       listItem: (airlineData) {
-        return ListTile(
-          selected: this.airlineData.airLineName == airlineData.$1,
-          leading: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: _kListTileHorizontalPadding,
-              vertical: _kListTileVerticalPadding,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(_kListTileBorderRadius),
-            ),
-            child: Text(
-              airlineData.$2,
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.primary,
+        final isSelected = this.airlineData.airLineName == airlineData.$1;
+        final theme = Theme.of(context);
+        final isLight = context.isLightTheme;
+        final accentColor =
+            isLight ? AppColors.brandPrimary : AppColors.brandPrimaryLight;
+        final selectedBg = accentColor.withValues(alpha: 0.10);
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          decoration: BoxDecoration(
+            color: isSelected ? selectedBg : Colors.transparent,
+            border: Border(
+              left: BorderSide(
+                color: isSelected ? accentColor : Colors.transparent,
+                width: 3,
               ),
             ),
           ),
-          title: Text(
-            airlineData.$1,
-            style: const TextStyle(fontWeight: FontWeight.w500),
+          padding: const EdgeInsets.symmetric(
+            horizontal: _kListTileHorizontalPadding,
+            vertical: _kListTileVerticalPadding + 4,
+          ),
+          child: Row(
+            children: [
+              // IATA code badge
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color:
+                      accentColor.withValues(alpha: isSelected ? 0.25 : 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  airlineData.$2,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: accentColor,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  airlineData.$1,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    color:
+                        isSelected ? accentColor : theme.colorScheme.onSurface,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -183,6 +216,11 @@ class _FlightDetailsEditorState extends State<FlightDetailsEditor>
         isLightTheme ? AppColors.neutral600 : AppColors.neutral400;
     final separatorColor =
         isLightTheme ? AppColors.neutral500 : AppColors.neutral500;
+    final textTheme = Theme.of(context).textTheme;
+    final flightNumberStyle = textTheme.titleLarge?.copyWith(
+      color: textColor,
+      letterSpacing: _kFlightNumberLetterSpacing,
+    );
 
     return FadeTransition(
       opacity: _fadeAnimation,
@@ -195,48 +233,39 @@ class _FlightDetailsEditorState extends State<FlightDetailsEditor>
               children: [
                 Text(
                   airlineData.airLineCode ?? '',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: _kFlightNumberFontSize,
-                    color: textColor,
-                    letterSpacing: _kFlightNumberLetterSpacing,
-                  ),
+                  style: flightNumberStyle,
                 ),
                 const SizedBox(width: _kFlightNumberSectionSpacing),
                 Text(
                   '-',
-                  style: TextStyle(
-                    color: separatorColor,
-                    fontSize: _kSeparatorFontSize,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: textTheme.titleLarge?.copyWith(color: separatorColor),
                 ),
                 const SizedBox(width: _kFlightNumberSectionSpacing),
                 Expanded(
                   child: TextField(
+                    key: const ValueKey(
+                        'FlightDetailsEditor_FlightNumber_TextField'),
                     keyboardType: TextInputType.number,
+                    scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
                       LengthLimitingTextInputFormatter(4),
                     ],
                     maxLines: 1,
                     minLines: 1,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: _kFlightNumberFontSize,
-                      color: textColor,
-                      letterSpacing: _kFlightNumberLetterSpacing,
-                    ),
+                    style: flightNumberStyle,
                     decoration: InputDecoration(
                       labelText: context.localizations.flightNumber,
-                      labelStyle: TextStyle(color: labelColor),
+                      labelStyle: textTheme.bodyMedium?.copyWith(
+                        color: labelColor,
+                      ),
                       hintText: '0000',
-                      hintStyle: TextStyle(
+                      hintStyle: textTheme.bodyMedium?.copyWith(
                         color: labelColor,
                         letterSpacing: _kFlightNumberLetterSpacing,
                       ),
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: _kFlightNumberInputHorizontalPadding,
                         vertical: _kFlightNumberInputVerticalPadding,
                       ),

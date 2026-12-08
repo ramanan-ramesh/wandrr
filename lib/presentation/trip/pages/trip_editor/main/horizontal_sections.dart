@@ -19,9 +19,9 @@ class HorizontalSectionsList extends StatelessWidget {
   final void Function(int) onSectionTap;
 
   const HorizontalSectionsList({
-    super.key,
     required this.sections,
     required this.onSectionTap,
+    super.key,
   });
 
   @override
@@ -97,6 +97,7 @@ class _CompactSectionItem extends StatelessWidget {
         borderRadius: BorderRadius.circular(_kCompactSectionIconBorderRadius),
       ),
       child: Icon(
+        key: const ValueKey('compactSection_Icon'),
         section.icon,
         color: Colors.white,
         size: _kCompactSectionIconSize,
@@ -106,10 +107,10 @@ class _CompactSectionItem extends StatelessWidget {
 
   Widget _buildTitle(ThemeData theme, _CompactSectionColors colors) {
     return Text(
+      key: const ValueKey('compactSection_title'),
       section.title,
       style: theme.textTheme.bodySmall?.copyWith(
         fontWeight: FontWeight.w600,
-        fontSize: 11,
       ),
       textAlign: TextAlign.center,
       maxLines: 2,

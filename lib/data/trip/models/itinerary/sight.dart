@@ -1,12 +1,12 @@
 import 'package:equatable/equatable.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense.dart';
+import 'package:wandrr/data/trip/models/budgeting/expense_category.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
-
-import '../budgeting/expense_category.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 
 class SightFacade extends Equatable
-    implements ExpenseBearingTripEntity<SightFacade> {
+    implements ExpenseBearingTripEntity<SightValidationError> {
   final String tripId;
 
   @override
@@ -67,12 +67,20 @@ class SightFacade extends Equatable
         visitTime: visitTime?.copyWith(),
         expense: expense.clone(),
         description: description,
-        day: day,
+        day: DateTime(day.year, day.month, day.day),
       );
 
   @override
-  bool validate() {
-    return name.isNotEmpty && name.length >= 3;
+  Iterable<SightValidationError> getValidationErrors() {
+    final errors = <SightValidationError>[];
+    if (name.isEmpty || name.length < 3) {
+      errors.add(SightValidationError.missingName);
+    }
+    // Location and time are optional for sights, but we can validate expense
+    if (!expense.isValid) {
+      errors.add(SightValidationError.expenseInvalid);
+    }
+    return errors;
   }
 
   @override
@@ -84,7 +92,19 @@ class SightFacade extends Equatable
     return sightDescription;
   }
 
+  // Normalise nullable-but-semantically-empty string fields so that null and
+  // "" compare equal (e.g. id = "" for new entries vs null from Firestore).
+  static String? _n(String? s) => (s == null || s.isEmpty) ? null : s;
+
   @override
-  List<Object?> get props =>
-      [tripId, id, name, location, visitTime, expense, description, day];
+  List<Object?> get props => [
+        tripId,
+        _n(id),
+        name,
+        location,
+        visitTime,
+        expense,
+        _n(description),
+        day
+      ];
 }

@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:wandrr/blocs/bloc_extensions.dart';
-import 'package:wandrr/blocs/trip_entity_editor/events.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/budgeting/money.dart';
-import 'package:wandrr/data/trip/models/services/time_range.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/app/widgets/date_range_pickers.dart';
@@ -18,13 +15,11 @@ const _kSectionHeaderSpacing = SizedBox(height: 12.0);
 class TripDetailsEditor extends StatefulWidget {
   final TripMetadataFacade tripMetadataFacade;
   final VoidCallback onTripMetadataUpdated;
-
   const TripDetailsEditor({
-    super.key,
     required this.tripMetadataFacade,
     required this.onTripMetadataUpdated,
+    super.key,
   });
-
   @override
   State<TripDetailsEditor> createState() => _TripDetailsEditorState();
 }
@@ -32,7 +27,6 @@ class TripDetailsEditor extends StatefulWidget {
 class _TripDetailsEditorState extends State<TripDetailsEditor>
     with TickerProviderStateMixin {
   late final TextEditingController _titleController;
-
   @override
   void initState() {
     super.initState();
@@ -48,20 +42,40 @@ class _TripDetailsEditorState extends State<TripDetailsEditor>
 
   @override
   Widget build(BuildContext context) {
+    final isBig = context.isBigLayout;
+    final contributors = TripContributorsEditorSection(
+      contributors: List.of(widget.tripMetadataFacade.contributors),
+      onContributorsChanged: (updatedContributors) {
+        widget.tripMetadataFacade.contributors = List.of(updatedContributors);
+        widget.onTripMetadataUpdated();
+      },
+    );
+
+    if (isBig) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Title + Trip Duration side by side
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 2, child: _buildTitleSection(context)),
+              Expanded(flex: 3, child: _buildDatesSection(context)),
+            ],
+          ),
+          _buildBudgetSection(context),
+          contributors,
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildTitleSection(context),
         _buildDatesSection(context),
         _buildBudgetSection(context),
-        TripContributorsEditorSection(
-          contributors: List.of(widget.tripMetadataFacade.contributors),
-          onContributorsChanged: (updatedContributors) {
-            widget.tripMetadataFacade.contributors =
-                List.of(updatedContributors);
-            widget.onTripMetadataUpdated();
-          },
-        ),
+        contributors,
       ],
     );
   }
@@ -74,6 +88,7 @@ class _TripDetailsEditorState extends State<TripDetailsEditor>
         children: [
           TextFormField(
             controller: _titleController,
+            scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
@@ -114,13 +129,6 @@ class _TripDetailsEditorState extends State<TripDetailsEditor>
                 widget.tripMetadataFacade.endDate = newEndDate;
               });
               widget.onTripMetadataUpdated();
-              if (newStartDate != null && newEndDate != null) {
-                context.addTripEntityEditorEvent<TripMetadataFacade>(
-                  UpdateEntityTimeRange<TripMetadataFacade>(
-                    TimeRange(start: newStartDate, end: newEndDate),
-                  ),
-                );
-              }
             },
           ),
           if (widget.tripMetadataFacade.startDate != null &&

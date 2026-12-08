@@ -106,12 +106,14 @@ class _TransitOperatorTextFieldState extends State<_TransitOperatorTextField> {
   @override
   Widget build(BuildContext context) {
     return TextField(
+      key: const ValueKey('TransitEditor_TransitOperator_TextField'),
       minLines: 1,
       maxLines: 1,
       controller: _controller,
+      scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
       decoration: InputDecoration(
         labelText: context.localizations.carrierName,
-        prefixIcon: Icon(
+        prefixIcon: const Icon(
           Icons.directions_bus,
         ),
       ),

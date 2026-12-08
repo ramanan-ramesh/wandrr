@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:wandrr/data/store/models/leaf_repository_item.dart';
+import 'package:wandrr/data/store/models/collection_item_document.dart';
 import 'package:wandrr/data/trip/implementations/collection_names.dart';
 import 'package:wandrr/data/trip/implementations/itinerary/check_list.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
@@ -10,7 +10,7 @@ import 'package:wandrr/data/trip/models/itinerary/sight.dart';
 import 'sight.dart';
 
 class ItineraryPlanDataModelImplementation extends ItineraryPlanData
-    implements RepositoryDocument<ItineraryPlanData> {
+    implements CollectionDocument<ItineraryPlanData> {
   static const String _sightsField = 'sights';
   static const String _notesField = 'notes';
   static const String _checkListsField = 'checkLists';
@@ -18,18 +18,15 @@ class ItineraryPlanDataModelImplementation extends ItineraryPlanData
   @override
   List<SightFacade> get sights =>
       List.from(_sights.map((sight) => sight.clone()));
-
   final List<SightModelImplementation> _sights;
 
   @override
   List<String> get notes => List.from(_notes);
-
   final List<String> _notes;
 
   @override
   List<CheckListFacade> get checkLists =>
       List.from(_checkLists.map((checkList) => checkList.clone()));
-
   final List<CheckListModelImplementation> _checkLists;
 
   ItineraryPlanDataModelImplementation({
@@ -98,6 +95,7 @@ class ItineraryPlanDataModelImplementation extends ItineraryPlanData
     );
   }
 
+  @override
   DocumentReference<Map<String, dynamic>> get documentReference {
     return FirebaseFirestore.instance
         .collection(FirestoreCollections.tripCollectionName)
@@ -106,14 +104,13 @@ class ItineraryPlanDataModelImplementation extends ItineraryPlanData
         .doc(id ?? day.itineraryDateFormat);
   }
 
+  @override
   Map<String, dynamic> toJson() {
     return {
-      if (_sights.isNotEmpty)
-        _sightsField: _sights.map((sight) => sight.toJson()).toList(),
-      if (_notes.isNotEmpty) _notesField: _notes,
-      if (_checkLists.isNotEmpty)
-        _checkListsField:
-            _checkLists.map((checkList) => checkList.toJson()).toList(),
+      _sightsField: _sights.map((sight) => sight.toJson()).toList(),
+      _notesField: _notes,
+      _checkListsField:
+          _checkLists.map((checkList) => checkList.toJson()).toList(),
     };
   }
 

@@ -8,7 +8,6 @@ import 'package:wandrr/asset_manager/extension.dart';
 import 'package:wandrr/data/app/models/app_data.dart';
 import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/datetime_extensions.dart';
-import 'package:wandrr/data/trip/models/trip_repository.dart';
 import 'package:wandrr/presentation/app/widgets/button.dart';
 import 'package:wandrr/presentation/app/widgets/date_range_pickers.dart';
 import 'package:wandrr/presentation/trip/pages/home/app_bar/app_bar.dart';
@@ -17,8 +16,11 @@ import 'package:wandrr/presentation/trip/pages/home/trip_creator_dialog.dart';
 import 'package:wandrr/presentation/trip/pages/home/trips_list_view.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/trip_editor.dart';
 
+import '../helpers/firebase_emulator_helper.dart';
+import '../helpers/http_overrides/mock_location_api_service.dart';
 import '../helpers/test_config.dart';
 import '../helpers/test_helpers.dart';
+import 'crud_operations/helpers.dart';
 
 /// Test: HomePage sets isBigLayout to true when screen width >= 1000, and AppBar resizes accordingly
 Future<void> runHomePageLayoutTest(
@@ -72,12 +74,15 @@ Future<void> runHomePageLanguageSwitchTest(
 
   // Verify language code is updated to hindi
   await _changeLanguageAndVerifyLocale('hi', tester);
+  print('✓ Language switched to Hindi');
 
   // Verify language code is updated to tamil
   await _changeLanguageAndVerifyLocale('ta', tester);
+  print('✓ Language switched to Tamil');
 
   // Verify language code is updated to english
   await _changeLanguageAndVerifyLocale('en', tester);
+  print('✓ Language switched back to English');
 }
 
 /// Test: Theme mode switcher updates theme mode and repository
@@ -103,9 +108,11 @@ Future<void> runHomePageThemeSwitchTest(
 
   // Verify theme mode is updated to light
   await _switchAndVerifyThemeMode(tester, ThemeMode.light);
+  print('✓ Theme switched to Light');
 
   // Verify theme mode is updated to dark
   await _switchAndVerifyThemeMode(tester, ThemeMode.dark);
+  print('✓ Theme switched back to Dark');
 }
 
 /// Test: HomePage displays no trips initially in TripsListView
@@ -143,16 +150,20 @@ Future<void> runHomePageCreateTripFlowTest(
 
   // Verify dialog is displayed
   expect(find.byType(TripCreatorDialog), findsOneWidget);
+  print('✓ Trip creator dialog opened');
 
   // Select a thumbnail (navigate to last thumbnail in PageView)
   var lastThumbnailImage = Assets.images.tripThumbnails.values.last;
   await _clickOnImageInThumbnailSelector(
       tester, Assets.images.tripThumbnails.values.length - 1);
+  print('✓ Thumbnail "${lastThumbnailImage.fileName}" selected');
 
   // Enter trip name
-  final tripNameField = find.byKey(Key('TripCreatorDialog_TripNameField'));
+  final tripNameField =
+      find.byKey(const Key('TripCreatorDialog_TripNameField'));
   const tripName = 'Test Trip';
   await TestHelpers.enterText(tester, tripNameField, tripName);
+  print('✓ Trip name "$tripName" entered');
 
   // Open date range picker
   final dateRangePicker = find.byType(PlatformDateRangePicker);
@@ -167,11 +178,17 @@ Future<void> runHomePageCreateTripFlowTest(
       reason: 'First possible selectable date should be today');
 
   // Select range: Current day plus 15 days.
-  await TestHelpers.selectDateRange(tester, false, currentDateTime, 15);
+  await TestHelpers.selectDateRange(
+      tester, shouldOpenDateRangePickerDialog: false, currentDateTime, 15);
+  print(
+      '✓ Date range selected: ${currentDateTime.toIso8601String().substring(0, 10)} + 15 days');
 
   // Enter budget
-  var budget = Money(currency: 'EUR', amount: 50000);
-  await TestHelpers.enterMoneyAmount(tester, budget);
+  var budget = const Money(currency: 'EUR', amount: 50000);
+  await CommonFormElements(TripCreatorDialog)
+      .expenseEditor
+      .enterMoneyAmount(tester, budget);
+  print('✓ Budget set to ${budget.amount} ${budget.currency}');
 
   // Tap submit button
   await TestHelpers.tapWidget(tester, find.byType(PlatformSubmitterFAB),
@@ -180,11 +197,9 @@ Future<void> runHomePageCreateTripFlowTest(
   // Wait for navigation to TripEditorPage
   await TestHelpers.waitForWidget(tester, find.byType(TripEditorPage),
       timeout: const Duration(seconds: 5));
-  var context = tester.element(find.byType(TripEditorPage));
+  print('✓ Navigated to TripEditorPage after trip creation');
   final currentTripMetadata =
-      RepositoryProvider.of<TripRepositoryFacade>(context)
-          .activeTrip!
-          .tripMetadata;
+      TestHelpers.getTripRepository(tester).activeTrip!.tripMetadata;
   expect(currentTripMetadata.name, tripName);
   expect(currentTripMetadata.thumbnailTag, lastThumbnailImage.fileName);
   expect(currentTripMetadata.budget, equals(budget));
@@ -242,7 +257,7 @@ Future _changeLanguageAndVerifyLocale(
   final languageMenu = find.byIcon(Icons.translate);
   await TestHelpers.tapWidget(tester, languageMenu);
 
-  final languageOption = find.byKey(Key('ToolBar_LanguageSwitcher_' + locale));
+  final languageOption = find.byKey(Key('ToolBar_LanguageSwitcher_$locale'));
   await TestHelpers.tapWidget(tester, languageOption);
   var context = tester.element(find.byType(HomePage));
   await _verifyCurrentLocale(context, locale);
@@ -264,7 +279,7 @@ Future<void> _verifyCurrentLocale(Element context, String locale) async {
 Future<void> _switchAndVerifyThemeMode(
     WidgetTester tester, ThemeMode themeMode) async {
   //Click on theme switcher
-  final themeOption = find.byKey(Key('ToolBar_ThemeSwitcher'));
+  final themeOption = find.byKey(const Key('ToolBar_ThemeSwitcher'));
   await TestHelpers.tapWidget(tester, themeOption);
 
   // Verify theme mode is updated to light
@@ -284,4 +299,52 @@ Future<void> _switchAndVerifyThemeMode(
 Future<void> _openToolbar(WidgetTester tester) async {
   final toolbarButton = find.byIcon(Icons.settings);
   await TestHelpers.tapWidget(tester, toolbarButton);
+}
+
+void runTests() {
+  setUpAll(() async {
+    await FirebaseEmulatorHelper.createFirebaseAuthUser(
+      email: TestConfig.testEmail,
+      password: TestConfig.testPassword,
+      shouldAddToFirestore: true,
+      shouldSignIn: true,
+    );
+    // Initialize mock location API service to intercept HTTP requests
+    // Note: This creates a MockClient that can be injected into GeoLocator
+    await MockApiServices.initialize();
+  });
+
+  tearDown(() async {
+    expect(find.byType(ErrorWidget), findsNothing);
+  });
+
+  tearDownAll(() async {
+    await FirebaseEmulatorHelper.cleanupAfterTest();
+  });
+
+  testWidgets(
+      'sets isBigLayout to true when screen width >= 1000, and AppBar resizes accordingly',
+      (WidgetTester tester) async {
+    await runHomePageLayoutTest(tester);
+  });
+
+  testWidgets('updates locale when language is selected from toolbar',
+      (WidgetTester tester) async {
+    await runHomePageLanguageSwitchTest(tester);
+  });
+
+  testWidgets('updates theme mode when theme switcher is toggled',
+      (WidgetTester tester) async {
+    await runHomePageThemeSwitchTest(tester);
+  });
+
+  testWidgets('displays no trips initially in TripsListView',
+      (WidgetTester tester) async {
+    await runHomePageEmptyTripsTest(tester);
+  });
+
+  testWidgets('navigates to TripEditorPage after creating trip',
+      (WidgetTester tester) async {
+    await runHomePageCreateTripFlowTest(tester);
+  });
 }

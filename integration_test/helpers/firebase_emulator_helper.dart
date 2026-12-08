@@ -5,12 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wandrr/data/auth/models/auth_type.dart';
-import 'package:wandrr/data/trip/implementations/api_services/constants.dart';
-import 'package:wandrr/data/trip/implementations/collection_names.dart';
 
 /// Helper class to configure Firebase to use local emulators for integration tests
-
 class FirebaseEmulatorHelper {
   // Emulator configuration
   // For Android emulator: use 10.0.2.2 (maps to host machine's localhost)
@@ -100,8 +96,7 @@ class FirebaseEmulatorHelper {
     } else {
       final sharedPreferences = await SharedPreferences.getInstance();
       if (shouldSignIn) {
-        await sharedPreferences.setString(
-            'authType', AuthenticationType.emailPassword.name);
+        await sharedPreferences.setString('authType', 'emailPassword');
       }
     }
 
@@ -119,16 +114,16 @@ class FirebaseEmulatorHelper {
       }
 
       // Sign out any authenticated user
-      await _signOutCurrentUser();
-      await _clearAllAuthUsers();
+      await signOutCurrentUser();
+      await clearAllAuthenticatedUsers();
 
       // Clear all Firestore data
-      await _clearAllFirestoreData();
+      await clearAllFirestoreData();
 
       if (kDebugMode) {
         print('✓ Test cleanup complete\n');
       }
-    } catch (e) {
+    } on Exception catch (e) {
       if (kDebugMode) {
         print('✗ Error during test cleanup: $e');
       }
@@ -138,14 +133,14 @@ class FirebaseEmulatorHelper {
   /// This is required because the emulator doesn't automatically verify emails
   /// and user_management.dart checks emailVerified status
   ///
-  /// [user] - The Firebase User object to verify (must be signed in)
+  /// [email] - The email address of the user to verify (must be signed in)
   /// Returns true if verification was successful
   /// Manually verify email using Firebase Auth Emulator Admin REST API
   /// This uses admin privileges to set emailVerified=true
   static Future _verifyEmailInEmulator(String email) async {
     try {
-      final host = _emulatorHost;
-      final port = _authEmulatorPort;
+      const host = _emulatorHost;
+      const port = _authEmulatorPort;
 
       // Get current user details (must be signed in)
       final currentUser = FirebaseAuth.instance.currentUser;
@@ -161,7 +156,7 @@ class FirebaseEmulatorHelper {
         print('  → Verifying email for: $email');
       }
 
-      final updateUrl =
+      const updateUrl =
           'http://$host:$port/identitytoolkit.googleapis.com/v1/accounts:update?key=wandrr-15f70';
 
       // Admin request body: Use localId (UID) + emailVerified
@@ -189,7 +184,7 @@ class FirebaseEmulatorHelper {
         }
         throw Exception('Error verifying email in emulator');
       }
-    } catch (e) {
+    } on Exception catch (e) {
       if (kDebugMode) {
         print('✗ Error verifying email in emulator: $e');
       }
@@ -242,7 +237,7 @@ class FirebaseEmulatorHelper {
       // Create new user document
       await usersRef.add({
         'userName': email,
-        'authType': AuthenticationType.emailPassword.name,
+        'authType': 'emailPassword',
       });
 
       if (kDebugMode) {
@@ -256,9 +251,10 @@ class FirebaseEmulatorHelper {
   }
 
   /// Sign out current user if signed in
-  static Future<void> _signOutCurrentUser() async {
+  static Future<void> signOutCurrentUser() async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser != null) {
+      print('Signing out current user...');
       await FirebaseAuth.instance.signOut();
       if (kDebugMode) {
         print('✓ Signed out user: ${currentUser.email}');
@@ -268,18 +264,18 @@ class FirebaseEmulatorHelper {
 
   /// Clear ALL users from Firebase Auth emulator via REST API
   /// This flushes the entire emulated Auth database for test isolation
-  static Future _clearAllAuthUsers() async {
+  static Future clearAllAuthenticatedUsers() async {
     try {
       if (kDebugMode) {
         print('\n--- Clearing ALL Auth users ---');
       }
 
-      final host = _emulatorHost; // '10.0.2.2' for Android emulator
-      final port = _authEmulatorPort; // 9099
+      const host = _emulatorHost; // '10.0.2.2' for Android emulator
+      const port = _authEmulatorPort; // 9099
       const projectId = 'wandrr-15f70'; // From your firebase.json
 
       // Emulator-specific endpoint to flush/clear all user records
-      final clearUrl =
+      const clearUrl =
           'http://$host:$port/emulator/v1/projects/$projectId/accounts';
 
       final response = await http.delete(
@@ -308,77 +304,46 @@ class FirebaseEmulatorHelper {
     }
   }
 
-  /// Clear all Firestore data from specific collections
-  /// Note: Firebase Auth emulator doesn't allow deleting users via SDK,
-  /// but they are cleared when emulator restarts
-  static Future<void> _clearAllFirestoreData() async {
+  /// Clear all Firestore data by calling the emulator's REST flush endpoint.
+  ///
+  /// Using `collectionReference.get()` from the SDK hangs during teardown
+  /// because the app is still holding active stream listeners on those
+  /// collections.  The emulator exposes a dedicated HTTP DELETE endpoint that
+  /// wipes all documents atomically without going through the SDK.
+  static Future<void> clearAllFirestoreData() async {
     try {
       if (kDebugMode) {
         print('\n--- Clearing Firestore data ---');
       }
 
-      final firestore = FirebaseFirestore.instance;
+      const host = _emulatorHost;
+      const port = _firestoreEmulatorPort;
+      const projectId = 'wandrr-15f70';
 
-      // List of collections to clear
-      final collectionsToDelete = [
-        'users',
-        FirestoreCollections.appConfig,
-        Constants.apiServicesCollectionName,
-        FirestoreCollections.tripMetadataCollectionName,
-        FirestoreCollections.tripCollectionName,
-        FirestoreCollections.expenseCollectionName,
-        FirestoreCollections.itineraryDataCollectionName,
-        FirestoreCollections.lodgingCollectionName,
-        FirestoreCollections.transitCollectionName,
-      ];
+      // DELETE /emulator/v1/projects/{project}/databases/(default)/documents
+      // clears every document in the emulated Firestore database.
+      const clearUrl =
+          'http://$host:$port/emulator/v1/projects/$projectId/databases/(default)/documents';
 
-      int totalDeleted = 0;
+      final response = await http.delete(Uri.parse(clearUrl));
 
-      for (final collectionName in collectionsToDelete) {
-        try {
-          final snapshot = await firestore.collection(collectionName).get();
-
-          if (snapshot.docs.isNotEmpty) {
-            // Delete all documents in batches
-            final batch = firestore.batch();
-            int batchCount = 0;
-
-            for (final doc in snapshot.docs) {
-              batch.delete(doc.reference);
-              batchCount++;
-              totalDeleted++;
-
-              // Firestore batch limit is 500
-              if (batchCount >= 500) {
-                await batch.commit();
-                batchCount = 0;
-              }
-            }
-
-            // Commit remaining deletes
-            if (batchCount > 0) {
-              await batch.commit();
-            }
-
-            if (kDebugMode) {
-              print(
-                  '  ✓ Deleted ${snapshot.docs.length} documents from $collectionName');
-            }
-          }
-        } catch (e) {
-          if (kDebugMode) {
-            print('  ⚠ Error deleting $collectionName: $e');
-          }
+      if (response.statusCode == 200) {
+        if (kDebugMode) {
+          print('✓ Firestore cleanup complete (all documents wiped)');
         }
+      } else {
+        if (kDebugMode) {
+          print(
+              '✗ Failed to clear Firestore data: ${response.statusCode} ${response.body}');
+        }
+        throw Exception(
+            'Firestore emulator flush failed: ${response.statusCode}');
       }
-
-      if (kDebugMode) {
-        print('✓ Firestore cleanup complete: $totalDeleted documents deleted');
-      }
-    } catch (e) {
+    } on Exception catch (e) {
       if (kDebugMode) {
         print('✗ Error clearing Firestore data: $e');
       }
+      // Do not rethrow – a cleanup failure must not mask the real test result.
     }
   }
 }

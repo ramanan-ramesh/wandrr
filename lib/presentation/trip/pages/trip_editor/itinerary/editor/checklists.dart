@@ -14,9 +14,9 @@ class ItineraryChecklistsEditor extends StatelessWidget {
   final int? initialExpandedIndex;
 
   const ItineraryChecklistsEditor({
-    super.key,
     required this.checklists,
     required this.onChecklistsChanged,
+    super.key,
     this.initialExpandedIndex,
   });
 
@@ -34,7 +34,7 @@ class ItineraryChecklistsEditor extends StatelessWidget {
           addButtonIcon: Icons.checklist_rounded,
           createItem: () => CheckListFacade.newUiEntry(
             tripId: context.activeTripId,
-            items: [],
+            items: const [],
           ),
           onItemsChanged: onChecklistsChanged,
           titleBuilder: _effectiveTitle,
@@ -159,16 +159,15 @@ class _ChecklistEditorContentState extends State<_ChecklistEditorContent> {
           controller: _titleController,
           decoration: InputDecoration(
             labelText: context.localizations.title,
-            border: OutlineInputBorder(
+            border: const OutlineInputBorder(
               borderSide: BorderSide.none,
               borderRadius:
                   BorderRadius.all(Radius.circular(_kBorderRadiusLarge)),
             ),
             filled: true,
           ),
-          scrollPadding: const EdgeInsets.only(bottom: 250),
+          scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
           onChanged: (val) {
-            widget.checklist.title = val;
             widget.onChanged();
           },
         ),
@@ -220,12 +219,12 @@ class _ChecklistItemRow extends StatefulWidget {
   final VoidCallback onToggleChecked;
 
   const _ChecklistItemRow({
-    super.key,
     required this.item,
     required this.itemNumber,
     required this.onChanged,
     required this.onDelete,
     required this.onToggleChecked,
+    super.key,
   });
 
   @override
@@ -289,21 +288,20 @@ class _ChecklistItemRowState extends State<_ChecklistItemRow> {
                   vertical: 12,
                 ),
               ),
-              style: TextStyle(
-                decoration: widget.item.isChecked
-                    ? TextDecoration.lineThrough
-                    : TextDecoration.none,
-                color: widget.item.isChecked
-                    ? Theme.of(context)
-                        .textTheme
-                        .bodyMedium
-                        ?.color
-                        ?.withValues(alpha: 0.6)
-                    : null,
-              ),
-              scrollPadding: const EdgeInsets.only(bottom: 250),
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    decoration: widget.item.isChecked
+                        ? TextDecoration.lineThrough
+                        : TextDecoration.none,
+                    color: widget.item.isChecked
+                        ? Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.color
+                            ?.withValues(alpha: 0.6)
+                        : null,
+                  ),
+              scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
               onChanged: (val) {
-                widget.item.item = val;
                 widget.onChanged();
               },
             ),

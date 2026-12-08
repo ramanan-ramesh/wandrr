@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:wandrr/data/trip/models/itinerary/sight.dart';
-import 'package:wandrr/data/trip/models/services/entity_change.dart';
-import 'package:wandrr/data/trip/models/services/time_range.dart';
-import 'package:wandrr/data/trip/models/services/trip_entity_update_plan.dart';
+import 'package:wandrr/data/trip/models/lodging.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/entity_change.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/time_range.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/trip_entity_update_plan.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/conflict_resolution/conflict_section_builder.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/conflict_resolution/entity_change_message_provider.dart';
@@ -24,11 +25,11 @@ class UnifiedEntityChangeEditor extends StatefulWidget {
   final Iterable<String>? removedContributors;
 
   const UnifiedEntityChangeEditor({
-    super.key,
     required this.updatePlan,
     required this.context,
     required this.onTimeRangeUpdated,
     required this.onDeletionToggled,
+    super.key,
     this.expenseChanges,
     this.addedContributors,
     this.removedContributors,
@@ -36,11 +37,13 @@ class UnifiedEntityChangeEditor extends StatefulWidget {
 
   /// Creates an editor for TripMetadataUpdatePlan
   factory UnifiedEntityChangeEditor.forMetadataUpdate({
-    Key? key,
     required TripMetadataUpdatePlan updatePlan,
     required void Function(EntityChangeBase change) onTimeRangeUpdated,
     required void Function(EntityChangeBase change) onDeletionToggled,
+    Key? key,
   }) {
+    final oldMeta = updatePlan.oldEntity;
+    final newMeta = updatePlan.newEntity;
     return UnifiedEntityChangeEditor(
       key: key,
       updatePlan: updatePlan,
@@ -48,17 +51,19 @@ class UnifiedEntityChangeEditor extends StatefulWidget {
       onTimeRangeUpdated: onTimeRangeUpdated,
       onDeletionToggled: onDeletionToggled,
       expenseChanges: updatePlan.expenseChanges,
-      addedContributors: updatePlan.addedContributors,
-      removedContributors: updatePlan.removedContributors,
+      addedContributors:
+          newMeta.contributors.where((c) => !oldMeta.contributors.contains(c)),
+      removedContributors:
+          oldMeta.contributors.where((c) => !newMeta.contributors.contains(c)),
     );
   }
 
   /// Creates an editor for timeline conflict resolution
   factory UnifiedEntityChangeEditor.forConflictResolution({
-    Key? key,
     required TripDataUpdatePlan updatePlan,
     required void Function(EntityChangeBase change) onTimeRangeUpdated,
     required void Function(EntityChangeBase change) onDeletionToggled,
+    Key? key,
     TripEntity? sourceEntity,
   }) {
     return UnifiedEntityChangeEditor(
@@ -299,11 +304,11 @@ class _TransitDateTimeEditor extends StatefulWidget {
 
   const _TransitDateTimeEditor({
     required this.transit,
-    this.change,
     required this.tripStartDate,
     required this.tripEndDate,
     required this.onValidateRange,
     required this.onChanged,
+    this.change,
   });
 
   @override
@@ -657,10 +662,28 @@ class _ExpensesSection extends StatefulWidget {
 class _ExpensesSectionState extends State<_ExpensesSection> {
   bool _isExpanded = false;
 
+  /// Tri-state: true = all selected, false = none, null = some.
+  bool? get _expenseSelectionState {
+    final changes = widget.updatePlan.expenseChanges;
+    if (changes.isEmpty) {
+      return false;
+    }
+    final selectedCount = changes.where((e) => e.includeInSplitBy).length;
+    if (selectedCount == 0) {
+      return false;
+    }
+    if (selectedCount == changes.length) {
+      return true;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final expenseChanges = widget.updatePlan.expenseChanges;
-    if (expenseChanges.isEmpty) return const SizedBox.shrink();
+    if (expenseChanges.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     final isLightTheme = Theme.of(context).brightness == Brightness.light;
     final iconColor = isLightTheme ? AppColors.warning : AppColors.warningLight;
@@ -680,10 +703,10 @@ class _ExpensesSectionState extends State<_ExpensesSection> {
                 children: [
                   // Tri-state checkbox
                   _TriStateCheckbox(
-                    state: widget.updatePlan.expenseSelectionState,
+                    state: _expenseSelectionState,
                     onChanged: () {
                       setState(() {
-                        widget.updatePlan.toggleExpenseSelection();
+                        widget.updatePlan.toggleExpenseState();
                       });
                     },
                   ),
@@ -920,21 +943,22 @@ class _TriStateCheckbox extends StatelessWidget {
 ///
 /// This widget should be used within a [ConflictSectionBuilder] which handles
 /// section-level rebuilds when conflicts are added/removed.
-class OptimizedEntityChangeSection<T extends TripEntity>
+class OptimizedEntityChangeSection<T extends TripEntity<Enum>>
     extends StatefulWidget {
-  final ConflictSectionType sectionType;
+  /// The entity type this section represents (e.g. LodgingFacade, TransitFacade, SightFacade).
+  final Type entityType;
   final TripDataUpdatePlan plan;
   final MessageContext messageContext;
   final void Function(EntityChangeBase change) onTimeRangeUpdated;
   final void Function(EntityChangeBase change) onDeletionToggled;
 
   const OptimizedEntityChangeSection({
-    super.key,
-    required this.sectionType,
+    required this.entityType,
     required this.plan,
     required this.messageContext,
     required this.onTimeRangeUpdated,
     required this.onDeletionToggled,
+    super.key,
   });
 
   @override
@@ -942,7 +966,7 @@ class OptimizedEntityChangeSection<T extends TripEntity>
       _OptimizedEntityChangeSectionState<T>();
 }
 
-class _OptimizedEntityChangeSectionState<T extends TripEntity>
+class _OptimizedEntityChangeSectionState<T extends TripEntity<Enum>>
     extends State<OptimizedEntityChangeSection<T>> {
   late EntityChangeMessageProvider _messageProvider;
   bool _isExpanded = false;
@@ -962,20 +986,22 @@ class _OptimizedEntityChangeSectionState<T extends TripEntity>
   }
 
   List<EntityChangeBase> get _changes {
-    switch (widget.sectionType) {
-      case ConflictSectionType.stays:
-        return widget.plan.stayChanges.cast<EntityChangeBase>();
-      case ConflictSectionType.transits:
-        return widget.plan.transitChanges.cast<EntityChangeBase>();
-      case ConflictSectionType.sights:
-        return widget.plan.sightChanges.cast<EntityChangeBase>();
+    if (widget.entityType == LodgingFacade) {
+      return widget.plan.stayChanges.cast<EntityChangeBase>();
+    } else if (widget.entityType == TransitFacade) {
+      return widget.plan.transitChanges.cast<EntityChangeBase>();
+    } else if (widget.entityType == SightFacade) {
+      return widget.plan.sightChanges.cast<EntityChangeBase>();
     }
+    return const [];
   }
 
   @override
   Widget build(BuildContext context) {
     final changes = _changes;
-    if (changes.isEmpty) return const SizedBox.shrink();
+    if (changes.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     final isLightTheme = Theme.of(context).brightness == Brightness.light;
     final iconColor = _getIconColor(isLightTheme);
@@ -1003,7 +1029,7 @@ class _OptimizedEntityChangeSectionState<T extends TripEntity>
             // Each item uses ConflictItemBuilder for localized updates
             ...changes.map((change) => _OptimizedChangeItem<T>(
                   change: change,
-                  sectionType: widget.sectionType,
+                  entityType: widget.entityType,
                   plan: widget.plan,
                   onTimeRangeUpdated: widget.onTimeRangeUpdated,
                   onDeletionToggled: widget.onDeletionToggled,
@@ -1019,43 +1045,51 @@ class _OptimizedEntityChangeSectionState<T extends TripEntity>
   }
 
   IconData _getSectionIcon() {
-    switch (widget.sectionType) {
-      case ConflictSectionType.stays:
-        return Icons.hotel_rounded;
-      case ConflictSectionType.transits:
-        return Icons.directions_transit_rounded;
-      case ConflictSectionType.sights:
-        return Icons.attractions_rounded;
+    if (widget.entityType == LodgingFacade) {
+      return Icons.hotel_rounded;
     }
+    if (widget.entityType == TransitFacade) {
+      return Icons.directions_transit_rounded;
+    }
+    if (widget.entityType == SightFacade) {
+      return Icons.attractions_rounded;
+    }
+    return Icons.help_outline;
   }
 
   String _getSectionTitle(int count) {
-    switch (widget.sectionType) {
-      case ConflictSectionType.stays:
-        return _messageProvider.staysSectionTitle(count);
-      case ConflictSectionType.transits:
-        return _messageProvider.transitsSectionTitle(count);
-      case ConflictSectionType.sights:
-        return _messageProvider.sightsSectionTitle(count);
+    if (widget.entityType == LodgingFacade) {
+      return _messageProvider.staysSectionTitle(count);
     }
+    if (widget.entityType == TransitFacade) {
+      return _messageProvider.transitsSectionTitle(count);
+    }
+    if (widget.entityType == SightFacade) {
+      return _messageProvider.sightsSectionTitle(count);
+    }
+    return '';
   }
 
   Color _getIconColor(bool isLightTheme) {
-    switch (widget.sectionType) {
-      case ConflictSectionType.stays:
-        return isLightTheme
-            ? AppColors.brandPrimary
-            : AppColors.brandPrimaryLight;
-      case ConflictSectionType.transits:
-        return isLightTheme ? AppColors.info : AppColors.infoLight;
-      case ConflictSectionType.sights:
-        return isLightTheme ? AppColors.success : AppColors.successLight;
+    if (widget.entityType == LodgingFacade) {
+      return isLightTheme
+          ? AppColors.brandPrimary
+          : AppColors.brandPrimaryLight;
     }
+    if (widget.entityType == TransitFacade) {
+      return isLightTheme ? AppColors.info : AppColors.infoLight;
+    }
+    if (widget.entityType == SightFacade) {
+      return isLightTheme ? AppColors.success : AppColors.successLight;
+    }
+    return isLightTheme ? AppColors.brandPrimary : AppColors.brandPrimaryLight;
   }
 
   Widget _buildInfoBanner() {
     final infoMessage = _getInfoMessage();
-    if (infoMessage == null) return const SizedBox.shrink();
+    if (infoMessage == null) {
+      return const SizedBox.shrink();
+    }
 
     final isLightTheme = Theme.of(context).brightness == Brightness.light;
     return Container(
@@ -1109,29 +1143,33 @@ class _OptimizedEntityChangeSectionState<T extends TripEntity>
   }
 
   EntityChangeInfoMessage? _getInfoMessage() {
-    switch (widget.sectionType) {
-      case ConflictSectionType.stays:
-        return _messageProvider.staysSectionInfo();
-      case ConflictSectionType.transits:
-        return _messageProvider.transitsSectionInfo();
-      case ConflictSectionType.sights:
-        return _messageProvider.sightsSectionInfo();
+    if (widget.entityType == LodgingFacade) {
+      return _messageProvider.staysSectionInfo();
     }
+    if (widget.entityType == TransitFacade) {
+      return _messageProvider.transitsSectionInfo();
+    }
+    if (widget.entityType == SightFacade) {
+      return _messageProvider.sightsSectionInfo();
+    }
+    return null;
   }
 }
 
-/// An individual change item that uses [ConflictItemBuilder<T>] for localized
-/// rebuilds driven by [PlanItemsUpdated].
-class _OptimizedChangeItem<T extends TripEntity> extends StatelessWidget {
+/// An individual change item that uses ConflictItemBuilder<T> for localized
+/// rebuilds driven by ConflictPlanUpdated.
+class _OptimizedChangeItem<T extends TripEntity<Enum>> extends StatelessWidget {
   final EntityChangeBase change;
-  final ConflictSectionType sectionType;
+
+  /// The entity type this item represents (e.g. LodgingFacade, TransitFacade, SightFacade).
+  final Type entityType;
   final TripDataUpdatePlan plan;
   final void Function(EntityChangeBase change) onTimeRangeUpdated;
   final void Function(EntityChangeBase change) onDeletionToggled;
 
   const _OptimizedChangeItem({
     required this.change,
-    required this.sectionType,
+    required this.entityType,
     required this.plan,
     required this.onTimeRangeUpdated,
     required this.onDeletionToggled,
@@ -1142,14 +1180,16 @@ class _OptimizedChangeItem<T extends TripEntity> extends StatelessWidget {
     final id = change.original.id ?? '';
     return ConflictItemBuilder<T>(
       entityId: id,
-      sectionType: sectionType,
-      builder: (context, activeChange) => switch (sectionType) {
-        ConflictSectionType.stays =>
-          _buildStayItem(context, activeChange as StayChange),
-        ConflictSectionType.transits =>
-          _buildTransitItem(context, activeChange as TransitChange),
-        ConflictSectionType.sights =>
-          _buildSightItem(context, activeChange as SightChange),
+      entityType: entityType,
+      builder: (context, activeChange) {
+        if (entityType == LodgingFacade) {
+          return _buildStayItem(context, activeChange as StayChange);
+        } else if (entityType == TransitFacade) {
+          return _buildTransitItem(context, activeChange as TransitChange);
+        } else if (entityType == SightFacade) {
+          return _buildSightItem(context, activeChange as SightChange);
+        }
+        return const SizedBox.shrink();
       },
     );
   }

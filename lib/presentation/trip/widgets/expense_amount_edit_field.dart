@@ -79,9 +79,12 @@ class _PlatformExpenseAmountEditFieldState
   @override
   Widget build(BuildContext context) {
     return TextField(
-      key: Key('ExpenseAmountEditField_TextField'),
+      key: const Key('ExpenseAmountEditField_TextField'),
       readOnly: widget.isReadonly,
-      style: TextStyle(color: widget.textColor),
+      style: Theme.of(context)
+          .textTheme
+          .bodyLarge
+          ?.copyWith(color: widget.textColor),
       textInputAction: widget.textInputAction,
       controller: _controller,
       focusNode: _focusNode,
@@ -98,7 +101,7 @@ class _PlatformExpenseAmountEditFieldState
       inputFormatters: [_DecimalTextInputFormatter()],
       decoration: widget.inputDecoration
         ?..copyWith(hintText: context.localizations.enterAmount),
-      scrollPadding: const EdgeInsets.only(bottom: 250),
+      scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
     );
   }
 }

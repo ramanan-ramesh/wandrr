@@ -1,8 +1,8 @@
 import 'package:equatable/equatable.dart';
+import 'package:wandrr/data/trip/models/budgeting/expense_category.dart';
+import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
-
-import 'expense_category.dart';
-import 'money.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 
 /// Data holder for expense details.
 class ExpenseFacade extends Equatable {
@@ -57,16 +57,16 @@ class ExpenseFacade extends Equatable {
             expenseModelFacade.dateTime!.day);
   }
 
-  bool validate() {
-    return paidBy.isNotEmpty && splitBy.isNotEmpty;
-  }
+  bool get isValid => paidBy.isNotEmpty && splitBy.isNotEmpty;
 
   @override
   List<Object?> get props => [description, currency, paidBy, splitBy, dateTime];
 }
 
 /// Interface for trip entities that carry an attached expense (facade).
-abstract class ExpenseBearingTripEntity<T> implements TripEntity<T> {
+/// Interface for trip entities that carry an attached expense (facade).
+abstract class ExpenseBearingTripEntity<V extends Enum>
+    implements TripEntity<V> {
   /// The facade data for the expense attached to this trip entity
   ExpenseFacade expense;
 
@@ -81,7 +81,7 @@ abstract class ExpenseBearingTripEntity<T> implements TripEntity<T> {
 }
 
 class StandaloneExpense extends Equatable
-    implements ExpenseBearingTripEntity<StandaloneExpense> {
+    implements ExpenseBearingTripEntity<ExpenseValidationError> {
   String tripId;
 
   @override
@@ -114,10 +114,20 @@ class StandaloneExpense extends Equatable
   }
 
   @override
-  List<Object?> get props => [expense, id];
+  List<Object?> get props => [tripId, expense, id, title, category];
 
   @override
-  bool validate() {
-    return expense.validate();
+  Iterable<ExpenseValidationError> getValidationErrors() {
+    final errors = <ExpenseValidationError>[];
+    if (expense.totalExpense.amount <= 0) {
+      errors.add(ExpenseValidationError.invalidAmount);
+    }
+    if (expense.currency.isEmpty) {
+      errors.add(ExpenseValidationError.invalidCurrency);
+    }
+    if (expense.paidBy.isEmpty || expense.splitBy.isEmpty) {
+      errors.add(ExpenseValidationError.invalidSplit);
+    }
+    return errors;
   }
 }

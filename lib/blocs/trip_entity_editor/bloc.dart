@@ -3,55 +3,59 @@ import 'package:wandrr/data/trip/models/budgeting/expense.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary_plan_data.dart';
 import 'package:wandrr/data/trip/models/itinerary/sight.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
-import 'package:wandrr/data/trip/models/services/entity_change.dart';
-import 'package:wandrr/data/trip/models/services/entity_timeline_position.dart';
-import 'package:wandrr/data/trip/models/services/time_range.dart';
-import 'package:wandrr/data/trip/models/services/trip_entity_update_plan.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_data.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/conflict_detectors.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/conflict_result.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/conflict_scanner.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/entity_change.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/time_range.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/trip_entity_update_plan.dart';
+import 'package:wandrr/data/trip/services/transit_journey_service.dart';
 
-import 'conflict_detectors.dart';
-import 'conflict_result.dart';
 import 'events.dart';
 import 'states.dart';
-import 'unified_conflict_scanner.dart';
 
 /// BLoC for editing trip entities with conflict detection and resolution.
 ///
 /// Conflict detection runs synchronously on the main isolate — it operates on
 /// already-loaded in-memory collections (microseconds of work).
 ///
-/// Plan-change states:
-///   [PlanUpdated]     – structural change: sections gained/lost items
-///   [PlanItemsUpdated]– in-place change: item times / delete flags changed
-///   [PlanCleared]     – plan removed, all conflicts gone
-///
 /// The plan itself is never stored in state; always read via
 /// `bloc.currentPlan` or `context.tripEntityUpdatePlan<T>()`.
-class TripEntityEditorBloc<T extends TripEntity>
-    extends Bloc<TripEntityEditorEvent, TripEntityEditorState<T>> {
+class TripEntityEditorBloc<TEntity extends TripEntity<Enum>>
+    extends Bloc<TripEntityEditorEvent, TripEntityEditorState<TEntity>> {
   final TripDataFacade _tripData;
-  final T? originalEntity;
-  final T editableEntity;
+  final TEntity? originalEntity;
+  final TEntity editableEntity;
 
   bool get _isNewEntity => originalEntity == null;
 
-  TripEntityUpdatePlan<T>? get currentPlan => _currentPlan;
-  TripEntityUpdatePlan<T>? _currentPlan;
+  TripEntityUpdatePlan<TEntity>? get currentPlan => _currentPlan;
+  TripEntityUpdatePlan<TEntity>? _currentPlan;
+
+  /// For journey editing: the latest full set of legs from the most recent
+  /// [UpdateJourney] event.
+  List<TransitFacade> _latestJourneyLegs = [];
+
+  /// Journey service instantiated once from tripData. Only used when TEntity
+  /// is TransitFacade, but kept lazy to avoid unnecessary allocation.
+  TransitJourneyServiceFacade get _journeyService =>
+      TransitJourneyServiceFacade(_tripData.transitCollection);
 
   TripEntityEditorBloc._({
     required TripDataFacade tripData,
-    required T? original,
-    required T editable,
+    required TEntity? original,
+    required TEntity editable,
   })  : _tripData = tripData,
         originalEntity = original,
         editableEntity = editable,
-        super(TripEntityInitialized<T>(editable)) {
-    on<UpdateEntityTimeRange<T>>(_onUpdateEntityTimeRange);
-    on<UpdateJourneyTimeRange>(_onUpdateJourneyTimeRange);
-    on<UpdateSightsTimeRange>(_onUpdateSightsTimeRange);
+        super(TripEntityInitialized<TEntity>(editable)) {
+    on<UpdateEntity<TEntity>>(_onUpdateEntity);
+    on<UpdateJourney>(_onUpdateJourney);
     on<UpdateConflictedEntityTimeRange>(_onUpdateConflictedEntityTimeRange);
     on<ToggleConflictedEntityDeletion>(_onToggleConflictedEntityDeletion);
     on<ConfirmConflictPlan>(_onConfirmConflictPlan);
@@ -60,74 +64,104 @@ class TripEntityEditorBloc<T extends TripEntity>
 
   TripEntityEditorBloc.forCreation({
     required TripDataFacade tripData,
-    required T entity,
+    required TEntity entity,
   }) : this._(tripData: tripData, original: null, editable: entity);
 
   TripEntityEditorBloc.forEditing({
     required TripDataFacade tripData,
-    required T entity,
+    required TEntity entity,
   }) : this._(
             tripData: tripData,
             original: entity,
-            editable: entity.clone() as T);
+            editable: entity.clone() as TEntity);
 
   // ===========================================================================
   // EVENT HANDLERS
   // ===========================================================================
 
-  void _onUpdateEntityTimeRange(
-    UpdateEntityTimeRange<T> event,
-    Emitter<TripEntityEditorState<T>> emit,
+  /// Unified handler for Stay, TripMetadata, and ItineraryPlanData updates.
+  /// Reads time ranges directly from editableEntity (already mutated by the editor).
+  void _onUpdateEntity(
+    UpdateEntity<TEntity> event,
+    Emitter<TripEntityEditorState<TEntity>> emit,
   ) {
-    TripEntityUpdatePlan<T>? newPlan;
-
-    if (editableEntity is LodgingFacade) {
-      final stay = editableEntity as LodgingFacade;
-      stay.checkinDateTime = event.range.start;
-      stay.checkoutDateTime = event.range.end;
-      newPlan = _detectStayConflicts(stay) as TripEntityUpdatePlan<T>?;
-    } else if (editableEntity is TripMetadataFacade) {
-      final meta = editableEntity as TripMetadataFacade;
-      meta.startDate = event.range.start;
-      meta.endDate = event.range.end;
-      newPlan = _detectMetadataConflicts(meta) as TripEntityUpdatePlan<T>?;
-    }
-
-    _handlePlanUpdate(newPlan, emit);
-  }
-
-  void _onUpdateJourneyTimeRange(
-    UpdateJourneyTimeRange event,
-    Emitter<TripEntityEditorState<T>> emit,
-  ) {
-    if (editableEntity is! TransitFacade) return;
-    final newPlan =
-        _detectJourneyConflicts(event.legs) as TripEntityUpdatePlan<T>?;
-    _handlePlanUpdate(newPlan, emit);
-  }
-
-  void _onUpdateSightsTimeRange(
-    UpdateSightsTimeRange event,
-    Emitter<TripEntityEditorState<T>> emit,
-  ) {
-    if (editableEntity is! ItineraryPlanData) return;
-
-    final overlapError = _checkSightOverlaps(event.sights);
-    if (overlapError != null) {
-      emit(overlapError);
+    final validationErrors = editableEntity.getValidationErrors();
+    emit(EntityValidationUpdated<TEntity>(validationErrors: validationErrors));
+    if (validationErrors.isNotEmpty) {
+      _currentPlan = null;
       return;
     }
 
+    TripEntityUpdatePlan<TEntity>? newPlan;
+
+    if (editableEntity is LodgingFacade) {
+      final stay = editableEntity as LodgingFacade;
+      if (stay.checkinDateTime != null && stay.checkoutDateTime != null) {
+        newPlan = _detectStayConflicts(stay) as TripEntityUpdatePlan<TEntity>?;
+      }
+    } else if (editableEntity is TripMetadataFacade) {
+      final meta = editableEntity as TripMetadataFacade;
+      if (meta.startDate != null && meta.endDate != null) {
+        newPlan =
+            _detectMetadataConflicts(meta) as TripEntityUpdatePlan<TEntity>?;
+      }
+    } else if (editableEntity is ItineraryPlanData) {
+      final itinerary = editableEntity as ItineraryPlanData;
+      final sights = List<SightFacade>.from(itinerary.sights);
+
+      newPlan =
+          _detectItineraryConflicts(sights) as TripEntityUpdatePlan<TEntity>?;
+    }
+
+    _handlePlanUpdate(newPlan, emit);
+  }
+
+  /// Unified handler for transit journey updates. Uses the bloc-level journey
+  /// service to validate all legs (per-leg + cross-leg sequence) before running
+  /// conflict detection. Conflict detection is skipped when there are errors.
+  void _onUpdateJourney(
+    UpdateJourney event,
+    Emitter<TripEntityEditorState<TEntity>> emit,
+  ) {
+    if (editableEntity is! TransitFacade) {
+      return;
+    }
+
+    // Collect per-leg validation errors from every leg (deduplicated).
+    final perLegErrors = <Enum>{};
+    for (final leg in event.legs) {
+      perLegErrors.addAll(leg.getValidationErrors());
+    }
+
+    // Cross-leg journey sequence errors (e.g. sequenceViolation).
+    // Filter out the umbrella legHasErrors entry — specific per-leg errors replace it.
+    final crossLegErrors = _journeyService
+        .validateJourney(event.legs)
+        .where((e) => e != JourneyValidationError.legHasErrors);
+
+    final allErrors = [...perLegErrors, ...crossLegErrors];
+    emit(EntityValidationUpdated<TEntity>(validationErrors: allErrors));
+    if (allErrors.isNotEmpty) {
+      _currentPlan = null;
+      return;
+    }
+
+    // Keep legs up to date so reconciliation can check against all of them.
+    _latestJourneyLegs = List.from(event.legs);
+
     final newPlan =
-        _detectItineraryConflicts(event.sights) as TripEntityUpdatePlan<T>?;
+        _detectJourneyConflicts(event.legs, removedLegIds: event.removedLegIds)
+            as TripEntityUpdatePlan<TEntity>?;
     _handlePlanUpdate(newPlan, emit);
   }
 
   void _onUpdateConflictedEntityTimeRange(
     UpdateConflictedEntityTimeRange event,
-    Emitter<TripEntityEditorState<T>> emit,
+    Emitter<TripEntityEditorState<TEntity>> emit,
   ) {
-    if (_currentPlan == null) return;
+    if (_currentPlan == null) {
+      return;
+    }
 
     final result = _buildScanner().resolveConflictedEntityTimeChange(
       modifiedChange: event.change,
@@ -136,33 +170,28 @@ class TripEntityEditorBloc<T extends TripEntity>
       existingStayChanges: _currentPlan!.stayChanges,
       existingTransitChanges: _currentPlan!.transitChanges,
       existingSightChanges: _currentPlan!.sightChanges,
+      editingJourneyLegs: _latestJourneyLegs,
     );
 
     if (!result.isValid) {
-      emit(ConflictedEntityTimeRangeError<T>(
-          event.change, result.errorMessage!, event.change.original));
+      emit(ConflictedEntityTimeRangeError<TEntity>(
+          event.change, result.conflictingEntity!));
       return;
     }
 
-    // Merge any newly discovered inter-conflicts and emit PlanUpdated for
-    // sections that gained items.
-    final addedSections = _mergeNewConflicts(result.newConflicts);
-    if (addedSections.isNotEmpty) {
-      emit(PlanUpdated<T>(addedSections));
-    }
+    // Merge any newly discovered inter-conflicts.
+    _mergeNewConflicts(result.newConflicts);
 
-    // Emit PlanItemsUpdated for sections whose items were modified in-place.
-    final touchedSections = _sectionsOf(result.allUpdatedChanges);
-    if (touchedSections.isNotEmpty) {
-      emit(PlanItemsUpdated<T>(touchedSections));
-    }
+    emit(const ConflictPlanUpdated());
   }
 
   void _onToggleConflictedEntityDeletion(
     ToggleConflictedEntityDeletion event,
-    Emitter<TripEntityEditorState<T>> emit,
+    Emitter<TripEntityEditorState<TEntity>> emit,
   ) {
-    if (_currentPlan == null) return;
+    if (_currentPlan == null) {
+      return;
+    }
 
     final newIsDeleted = !event.change.isMarkedForDeletion;
     if (newIsDeleted) {
@@ -170,14 +199,23 @@ class TripEntityEditorBloc<T extends TripEntity>
     } else {
       event.change.restore();
     }
-    _currentPlan!.syncExpenseDeletionState(event.change.original, newIsDeleted);
+    for (final change in _currentPlan!.expenseChanges) {
+      if (change.original.id == event.change.original.id) {
+        if (newIsDeleted) {
+          change.markForDeletion();
+        } else {
+          change.restore();
+        }
+        break;
+      }
+    }
 
-    emit(PlanItemsUpdated<T>(_sectionsOf([event.change])));
+    emit(const ConflictPlanUpdated());
   }
 
   void _onConfirmConflictPlan(
     ConfirmConflictPlan event,
-    Emitter<TripEntityEditorState<T>> emit,
+    Emitter<TripEntityEditorState<TEntity>> emit,
   ) {
     _currentPlan?.confirm();
     emit(const ConflictPlanConfirmed());
@@ -185,9 +223,9 @@ class TripEntityEditorBloc<T extends TripEntity>
 
   void _onSubmitEntity(
     SubmitEntity event,
-    Emitter<TripEntityEditorState<T>> emit,
+    Emitter<TripEntityEditorState<TEntity>> emit,
   ) {
-    emit(EntitySubmitted<T>(editableEntity, _currentPlan));
+    emit(EntitySubmitted<TEntity>(editableEntity, _currentPlan));
   }
 
   // ===========================================================================
@@ -202,155 +240,180 @@ class TripEntityEditorBloc<T extends TripEntity>
   // PLAN MANAGEMENT
   // ===========================================================================
 
-  /// Compares the incoming [newPlan] against the current plan and emits the
-  /// minimal set of states needed to update the UI.
+  /// Updates the current plan reference and emits [ConflictPlanUpdated].
   ///
-  /// • Structural changes (ID sets differ) → [PlanUpdated] for affected sections
-  /// • Content-only changes (same IDs, different state) → [PlanItemsUpdated]
-  /// • All sections gone → [PlanCleared]
+  /// Before replacing [_currentPlan], the fresh [newPlan] is reconciled against
+  /// any existing plan so that conflicts already resolved by the user are
+  /// preserved rather than reset to auto-clamped values.
   void _handlePlanUpdate(
-    TripEntityUpdatePlan<T>? newPlan,
-    Emitter<TripEntityEditorState<T>> emit,
+    TripEntityUpdatePlan<TEntity>? newPlan,
+    Emitter<TripEntityEditorState<TEntity>> emit,
   ) {
-    final hadPlan = _currentPlan != null;
+    final effectivePlan =
+        (newPlan != null && newPlan.hasConflicts) ? newPlan : null;
 
-    // Shallow-copy the old lists BEFORE replacing the plan reference.
-    final oldStays = hadPlan
-        ? List<StayChange>.of(_currentPlan!.stayChanges)
-        : const <StayChange>[];
-    final oldTransits = hadPlan
-        ? List<TransitChange>.of(_currentPlan!.transitChanges)
-        : const <TransitChange>[];
-    final oldSights = hadPlan
-        ? List<SightChange>.of(_currentPlan!.sightChanges)
-        : const <SightChange>[];
-    final oldExpenses = hadPlan
-        ? List<ExpenseSplitChange>.of(_currentPlan!.expenseChanges)
-        : const <ExpenseSplitChange>[];
-
-    _currentPlan = (newPlan != null && newPlan.hasConflicts) ? newPlan : null;
-
-    final newStays = _currentPlan?.stayChanges ?? const [];
-    final newTransits = _currentPlan?.transitChanges ?? const [];
-    final newSights = _currentPlan?.sightChanges ?? const [];
-    final newExpenses = _currentPlan?.expenseChanges ?? const [];
-
-    final structurallyChanged = <ConflictSection>{};
-    final contentChanged = <ConflictSection>{};
-
-    _diffSection(oldStays, newStays, ConflictSection.stays, structurallyChanged,
-        contentChanged);
-    _diffSection(oldTransits, newTransits, ConflictSection.transits,
-        structurallyChanged, contentChanged);
-    _diffSection(oldSights, newSights, ConflictSection.sights,
-        structurallyChanged, contentChanged);
-    _diffSection(oldExpenses, newExpenses, ConflictSection.expenses,
-        structurallyChanged, contentChanged);
-
-    // If every section is now empty and there was a plan before → cleared.
-    if (_currentPlan == null && hadPlan) {
-      emit(const PlanCleared());
-      return;
+    if (effectivePlan != null && _currentPlan != null) {
+      _reconcileWithExistingPlan(effectivePlan);
     }
 
-    if (structurallyChanged.isNotEmpty)
-      emit(PlanUpdated<T>(structurallyChanged));
-    if (contentChanged.isNotEmpty) emit(PlanItemsUpdated<T>(contentChanged));
-  }
+    _currentPlan = (effectivePlan != null && effectivePlan.hasConflicts)
+        ? effectivePlan
+        : null;
 
-  /// Compares [oldItems] to [newItems]:
-  /// - ID set differs  → adds [section] to [structural]
-  /// - IDs same, content differs → adds [section] to [content]
-  void _diffSection<C extends EntityChangeBase>(
-    List<C> oldItems,
-    List<C> newItems,
-    ConflictSection section,
-    Set<ConflictSection> structural,
-    Set<ConflictSection> content,
-  ) {
-    final wasEmpty = oldItems.isEmpty;
-    final nowEmpty = newItems.isEmpty;
-
-    if (wasEmpty && nowEmpty) return;
-    if (wasEmpty != nowEmpty) {
-      structural.add(section);
-      return;
+    if (_currentPlan != null) {
+      emit(const ConflictPlanUpdated());
     }
-
-    // Both non-empty – compare ID sets.
-    final oldIds = {for (final c in oldItems) c.original.id};
-    final newIds = {for (final c in newItems) c.original.id};
-    if (oldIds.length != newIds.length ||
-        !oldIds.containsAll(newIds) ||
-        !newIds.containsAll(oldIds)) {
-      structural.add(section);
-      return;
-    }
-
-    // Same IDs – check content.
-    final oldById = {for (final c in oldItems) c.original.id: c};
-    final anyContentDiff = newItems.any((n) {
-      final o = oldById[n.original.id];
-      return o == null || _changeContentDiffers(o, n);
-    });
-    if (anyContentDiff) content.add(section);
-  }
-
-  /// Returns true when [newC] differs from [oldC] in any UI-observable way.
-  bool _changeContentDiffers(EntityChangeBase oldC, EntityChangeBase newC) {
-    if (oldC.isDelete != newC.isDelete) return true;
-    if (oldC.isClamped != newC.isClamped) return true;
-    if (oldC is StayChange && newC is StayChange) {
-      return oldC.modified.checkinDateTime != newC.modified.checkinDateTime ||
-          oldC.modified.checkoutDateTime != newC.modified.checkoutDateTime;
-    }
-    if (oldC is TransitChange && newC is TransitChange) {
-      return oldC.modified.departureDateTime !=
-              newC.modified.departureDateTime ||
-          oldC.modified.arrivalDateTime != newC.modified.arrivalDateTime;
-    }
-    if (oldC is SightChange && newC is SightChange) {
-      return oldC.modified.visitTime != newC.modified.visitTime;
-    }
-    if (oldC is ExpenseSplitChange && newC is ExpenseSplitChange) {
-      return oldC.includeInSplitBy != newC.includeInSplitBy;
-    }
-    return false;
   }
 
   /// Merges [newConflicts] into the current plan.
-  /// Returns the set of sections that received new items.
-  Set<ConflictSection> _mergeNewConflicts(
-      Iterable<EntityChangeBase> newConflicts) {
-    if (newConflicts.isEmpty || _currentPlan == null) return const {};
+  void _mergeNewConflicts(Iterable<EntityChangeBase> newConflicts) {
+    if (newConflicts.isEmpty || _currentPlan == null) {
+      return;
+    }
 
-    final added = <ConflictSection>{};
     for (final change in newConflicts) {
       if (change is StayChange) {
         _currentPlan!.stayChanges.add(change);
-        added.add(ConflictSection.stays);
       } else if (change is TransitChange) {
         _currentPlan!.transitChanges.add(change);
-        added.add(ConflictSection.transits);
       } else if (change is SightChange) {
         _currentPlan!.sightChanges.add(change);
-        added.add(ConflictSection.sights);
       }
     }
-    return added;
   }
 
-  /// Returns the set of [ConflictSection]s touched by [changes].
-  Set<ConflictSection> _sectionsOf(Iterable<EntityChangeBase> changes) {
-    final sections = <ConflictSection>{};
-    for (final c in changes) {
-      if (c is StayChange)
-        sections.add(ConflictSection.stays);
-      else if (c is TransitChange)
-        sections.add(ConflictSection.transits);
-      else if (c is SightChange) sections.add(ConflictSection.sights);
+  // ===========================================================================
+  // CONFLICT RECONCILIATION
+  // ===========================================================================
+
+  /// Reconciles [newPlan] against [_currentPlan] to preserve user-resolved
+  /// states for entities that still conflict with the editing entity.
+  ///
+  /// For each conflict entity in [newPlan] whose ID is already present in
+  /// [_currentPlan]:
+  /// - If the existing (user-modified) change does **not** conflict with the
+  ///   current editing entity / journey legs → the user's resolution is still
+  ///   valid; substitute the fresh auto-clamp with the existing change.
+  /// - If the existing change **does** conflict with the editing entity → the
+  ///   editing entity has moved such that the user's previous adjustment is now
+  ///   invalid.  Keep the fresh auto-clamp so the resolution UI resets to a
+  ///   safe, non-conflicting suggestion.
+  ///
+  /// Entities in [newPlan] that were never in [_currentPlan] are left as-is
+  /// (fresh auto-clamp for newly introduced conflicts).
+  void _reconcileWithExistingPlan(TripEntityUpdatePlan<TEntity> newPlan) {
+    _reconcileChangeList<LodgingFacade>(
+        newPlan.stayChanges, _currentPlan!.stayChanges);
+    _reconcileChangeList<TransitFacade>(
+        newPlan.transitChanges, _currentPlan!.transitChanges);
+    _reconcileChangeList<SightFacade>(
+        newPlan.sightChanges, _currentPlan!.sightChanges);
+  }
+
+  void _reconcileChangeList<T extends TripEntity<Enum>>(
+      List<DateTimeChange<T>> newChanges,
+      List<DateTimeChange<T>> existingChanges) {
+    final existingById = <String, DateTimeChange<T>>{
+      for (final c in existingChanges)
+        if (c.original.id != null) c.original.id!: c,
+    };
+
+    // Iterate in reverse so index-based removal is safe.
+    for (var i = newChanges.length - 1; i >= 0; i--) {
+      final id = newChanges[i].original.id;
+      final existing = id != null ? existingById[id] : null;
+      if (existing == null) {
+        continue; // new conflict — keep fresh detection
+      }
+
+      if (!_existingChangeStillConflicts(existing)) {
+        newChanges[i] = existing;
+      }
     }
-    return sections;
+  }
+
+  /// Returns `true` if [existingChange]'s **modified** (user-resolved) entity
+  /// still conflicts with the current editing context (journey legs or single
+  /// entity).
+  ///
+  /// Uses [ConflictRules.isConflicting] with the editing entity as *source* so
+  /// that entity-type-specific rules (e.g. Stay-vs-Transit vs
+  /// Transit-vs-Stay) are applied consistently with the scanner's own scans.
+  ///
+  /// A `true` result means the user's previous adjustment is now invalid
+  /// because the editing entity's range has moved into the conflict entity's
+  /// modified time window.  The caller should discard the existing change and
+  /// fall back to the fresh auto-clamp.
+  ///
+  /// A `false` result means the modified time is still clear of the editing
+  /// entity; the user's resolution can be preserved.
+  bool _existingChangeStillConflicts(EntityChangeBase existingChange) {
+    // Extract the modified (resolved) entity and its time range.
+    TripEntity? modified;
+    TimeRange? modifiedRange;
+
+    if (existingChange is StayChange) {
+      final stay = existingChange.modified;
+      modified = stay;
+      if (stay.checkinDateTime != null && stay.checkoutDateTime != null) {
+        modifiedRange = TimeRange(
+            start: stay.checkinDateTime!, end: stay.checkoutDateTime!);
+      }
+    } else if (existingChange is TransitChange) {
+      final transit = existingChange.modified;
+      modified = transit;
+      if (transit.departureDateTime != null &&
+          transit.arrivalDateTime != null) {
+        modifiedRange = TimeRange(
+            start: transit.departureDateTime!, end: transit.arrivalDateTime!);
+      }
+    } else if (existingChange is SightChange) {
+      final sight = existingChange.modified;
+      modified = sight;
+      if (sight.visitTime != null) {
+        modifiedRange = TimeRange(
+            start: sight.visitTime!,
+            end: sight.visitTime!.add(const Duration(minutes: 1)));
+      }
+    }
+
+    if (modified == null || modifiedRange == null) {
+      return true; // conservative: treat as conflicting if range is unknown
+    }
+
+    // For journey editing check against ALL current legs; otherwise check
+    // against the single editing entity.
+    //
+    // _getEditableEntityTimeRange() returns null for TransitFacade when
+    // journey legs are present, so the fallback list will be empty and
+    // the method conservatively returns false (no targets = no conflicts).
+    final targets = _latestJourneyLegs.isNotEmpty
+        ? _latestJourneyLegs
+            .where(
+                (l) => l.departureDateTime != null && l.arrivalDateTime != null)
+            .map((l) => (
+                  entity: l as TripEntity,
+                  range: TimeRange(
+                      start: l.departureDateTime!, end: l.arrivalDateTime!)
+                ))
+            .toList()
+        : [
+            if (_getEditableEntityTimeRange() case final r?)
+              (entity: editableEntity as TripEntity, range: r)
+          ];
+
+    // editingEntity is the source so entity-type-specific ConflictRules
+    // branches (e.g. _isStayVsTransitOrSightConflict) match the scanner's own
+    // per-entity scan logic.
+    for (final target in targets) {
+      if (ConflictRules.isConflicting(
+          modifiedRange.analyzePosition(target.range),
+          target.entity,
+          modified)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ===========================================================================
@@ -359,38 +422,33 @@ class TripEntityEditorBloc<T extends TripEntity>
 
   TripEntityUpdatePlan<LodgingFacade>? _detectStayConflicts(
       LodgingFacade stay) {
-    final conflicts = StayConflictDetector(
-            stay: stay, scanner: _buildScanner(), isNewEntity: _isNewEntity)
+    final conflicts = StayConflictDetector(stay: stay, scanner: _buildScanner())
         .detectConflicts();
-    if (conflicts == null) return null;
-    return TripEntityUpdatePlan<LodgingFacade>(
-      tripStartDate: _tripData.tripMetadata.startDate!,
-      tripEndDate: _tripData.tripMetadata.endDate!,
-      oldEntity: (originalEntity ?? editableEntity) as LodgingFacade,
-      newEntity: stay,
-      transitChanges: conflicts.transitConflicts.map(_toTransitChange).toList(),
-      stayChanges: conflicts.stayConflicts.map(_toStayChange).toList(),
-      sightChanges: conflicts.sightConflicts.map(_toSightChange).toList(),
-    );
+    if (conflicts == null) {
+      return null;
+    }
+    return _createTripEntityUpdatePlan(
+        conflicts, (originalEntity ?? editableEntity) as LodgingFacade, stay);
   }
 
   TripEntityUpdatePlan<TransitFacade>? _detectJourneyConflicts(
-      List<TransitFacade> legs) {
+      List<TransitFacade> legs,
+      {Set<String> removedLegIds = const {}}) {
     final conflicts = JourneyConflictDetector(
-            legs: legs, scanner: _buildScanner(), isNewEntity: _isNewEntity)
+            legs: legs,
+            scanner: _buildScanner(),
+            isNewEntity: _isNewEntity,
+            removedLegIds: removedLegIds)
         .detectConflicts();
-    if (conflicts == null) return null;
-    return TripEntityUpdatePlan<TransitFacade>(
-      tripStartDate: _tripData.tripMetadata.startDate!,
-      tripEndDate: _tripData.tripMetadata.endDate!,
-      oldEntity: (originalEntity ?? editableEntity) as TransitFacade,
-      newEntity: legs.isNotEmpty
-          ? legs.first
-          : (originalEntity ?? editableEntity) as TransitFacade,
-      transitChanges: conflicts.transitConflicts.map(_toTransitChange).toList(),
-      stayChanges: conflicts.stayConflicts.map(_toStayChange).toList(),
-      sightChanges: conflicts.sightConflicts.map(_toSightChange).toList(),
-    );
+    if (conflicts == null) {
+      return null;
+    }
+    return _createTripEntityUpdatePlan(
+        conflicts,
+        (originalEntity ?? editableEntity) as TransitFacade,
+        legs.isNotEmpty
+            ? legs.first
+            : (originalEntity ?? editableEntity) as TransitFacade);
   }
 
   TripEntityUpdatePlan<ItineraryPlanData>? _detectItineraryConflicts(
@@ -398,67 +456,32 @@ class TripEntityEditorBloc<T extends TripEntity>
     final conflicts = ItineraryConflictDetector(
             sights: sights, scanner: _buildScanner(), isNewEntity: _isNewEntity)
         .detectConflicts();
-    if (conflicts == null) return null;
-    return TripEntityUpdatePlan<ItineraryPlanData>(
-      tripStartDate: _tripData.tripMetadata.startDate!,
-      tripEndDate: _tripData.tripMetadata.endDate!,
-      oldEntity: (originalEntity ?? editableEntity) as ItineraryPlanData,
-      newEntity: editableEntity as ItineraryPlanData,
-      transitChanges: conflicts.transitConflicts.map(_toTransitChange).toList(),
-      stayChanges: conflicts.stayConflicts.map(_toStayChange).toList(),
-      sightChanges: conflicts.sightConflicts.map(_toSightChange).toList(),
-    );
+    if (conflicts == null) {
+      return null;
+    }
+    return _createTripEntityUpdatePlan(
+        conflicts,
+        (originalEntity ?? editableEntity) as ItineraryPlanData,
+        editableEntity as ItineraryPlanData);
   }
 
   TripEntityUpdatePlan<TripMetadataFacade>? _detectMetadataConflicts(
       TripMetadataFacade metadata) {
     final conflicts = _buildScanner().scanForMetadataUpdate(
         oldMetadata: _tripData.tripMetadata, newMetadata: metadata);
-    if (conflicts == null) return null;
-    return TripEntityUpdatePlan<TripMetadataFacade>(
-      oldEntity: conflicts.oldMetadata,
-      newEntity: conflicts.newMetadata,
-      tripStartDate: conflicts.newMetadata.startDate!,
-      tripEndDate: conflicts.newMetadata.endDate!,
-      transitChanges: conflicts.transitConflicts.map(_toTransitChange).toList(),
-      stayChanges: conflicts.stayConflicts.map(_toStayChange).toList(),
-      sightChanges: conflicts.sightConflicts.map(_toSightChange).toList(),
-      expenseChanges: conflicts.expenseEntities.map(_toExpenseChange).toList(),
-    );
+    if (conflicts == null) {
+      return null;
+    }
+    final tripEntityUpdatePlan = _createTripEntityUpdatePlan(
+        conflicts, conflicts.oldMetadata, conflicts.newMetadata);
+    tripEntityUpdatePlan.expenseChanges
+        .addAll(conflicts.expenseEntities.map(_toExpenseChange));
+    return tripEntityUpdatePlan;
   }
 
   // ===========================================================================
   // VALIDATION
   // ===========================================================================
-
-  ConflictedEntityTimeRangeError<T>? _checkSightOverlaps(
-      List<SightFacade> sights) {
-    for (int i = 0; i < sights.length; i++) {
-      final s1 = sights[i];
-      if (s1.visitTime == null) continue;
-      final r1 = TimeRange(
-          start: s1.visitTime!,
-          end: s1.visitTime!.add(const Duration(minutes: 1)));
-      for (int j = i + 1; j < sights.length; j++) {
-        final s2 = sights[j];
-        if (s2.visitTime == null) continue;
-        final r2 = TimeRange(
-            start: s2.visitTime!,
-            end: s2.visitTime!.add(const Duration(minutes: 1)));
-        if (r1.overlapsWith(r2)) {
-          return ConflictedEntityTimeRangeError<T>(
-            SightChange.forClamping(
-                original: s2,
-                modified: s2,
-                timelinePosition: EntityTimelinePosition.isOverlapping),
-            'Sights cannot overlap on the same day',
-            s2.clone(),
-          );
-        }
-      }
-    }
-    return null;
-  }
 
   TimeRange? _getEditableEntityTimeRange() {
     if (editableEntity is LodgingFacade) {
@@ -467,10 +490,12 @@ class TripEntityEditorBloc<T extends TripEntity>
         return TimeRange(start: s.checkinDateTime!, end: s.checkoutDateTime!);
       }
     } else if (editableEntity is TransitFacade) {
-      final t = editableEntity as TransitFacade;
-      if (t.departureDateTime != null && t.arrivalDateTime != null) {
-        return TimeRange(start: t.departureDateTime!, end: t.arrivalDateTime!);
-      }
+      // For journey editing _latestJourneyLegs is the authoritative source of
+      // the current leg times; editableEntity is an initial snapshot and is
+      // stale after the first UpdateJourney event.  Return null so callers
+      // that need the journey's effective range consult _latestJourneyLegs
+      // directly
+      return null;
     } else if (editableEntity is TripMetadataFacade) {
       final m = editableEntity as TripMetadataFacade;
       if (m.startDate != null && m.endDate != null) {
@@ -484,30 +509,38 @@ class TripEntityEditorBloc<T extends TripEntity>
   // MAPPING HELPERS
   // ===========================================================================
 
-  TransitChange _toTransitChange(TransitConflict c) => c.canBeClampedToResolve
-      ? TransitChange.forClamping(
-          original: c.entity,
-          modified: c.clampedEntity!,
-          timelinePosition: c.position)
-      : TransitChange.forDeletion(
-          original: c.entity, timelinePosition: c.position);
+  static DateTimeChange<T> _createTripEntityChange<T extends TripEntity<Enum>>(
+      ConflictResult<T> conflict) {
+    if (conflict.canBeClampedToResolve) {
+      return DateTimeChange<T>.forClamping(
+          original: conflict.entity,
+          modified: conflict.clampedEntity!,
+          timelinePosition: conflict.position);
+    } else {
+      return DateTimeChange<T>.forDeletion(
+          original: conflict.entity, timelinePosition: conflict.position);
+    }
+  }
 
-  StayChange _toStayChange(StayConflict c) => c.canBeClampedToResolve
-      ? StayChange.forClamping(
-          original: c.entity,
-          modified: c.clampedEntity!,
-          timelinePosition: c.position)
-      : StayChange.forDeletion(
-          original: c.entity, timelinePosition: c.position);
+  TripEntityUpdatePlan<T>
+      _createTripEntityUpdatePlan<T extends TripEntity<Enum>>(
+          AggregatedConflicts conflicts, T oldEntity, T newEntity) {
+    return TripEntityUpdatePlan<T>(
+      tripStartDate: _tripData.tripMetadata.startDate!,
+      tripEndDate: _tripData.tripMetadata.endDate!,
+      oldEntity: oldEntity,
+      newEntity: newEntity,
+      transitChanges:
+          conflicts.transitConflicts.map(_createTripEntityChange).toList(),
+      stayChanges:
+          conflicts.stayConflicts.map(_createTripEntityChange).toList(),
+      sightChanges:
+          conflicts.sightConflicts.map(_createTripEntityChange).toList(),
+    );
+  }
 
-  SightChange _toSightChange(SightConflict c) => c.canBeClampedToResolve
-      ? SightChange.forClamping(
-          original: c.entity,
-          modified: c.clampedEntity!,
-          timelinePosition: c.position)
-      : SightChange.forDeletion(
-          original: c.entity, timelinePosition: c.position);
-
-  ExpenseSplitChange _toExpenseChange(ExpenseBearingTripEntity entity) =>
-      ExpenseSplitChange(original: entity, modified: entity.clone());
+  ExpenseSplitChange _toExpenseChange(ExpenseBearingTripEntity<Enum> entity) =>
+      ExpenseSplitChange(
+          original: entity,
+          modified: entity.clone() as ExpenseBearingTripEntity<Enum>);
 }

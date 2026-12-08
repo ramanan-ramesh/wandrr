@@ -4,18 +4,18 @@ import 'dart:collection';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 import 'package:wandrr/data/app/models/dispose.dart';
+import 'package:wandrr/data/store/models/change_set.dart';
 import 'package:wandrr/data/store/models/collection_item_change_metadata.dart';
-import 'package:wandrr/data/store/models/collection_item_change_set.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
-import 'package:wandrr/data/trip/models/services/entity_change.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
+import 'package:wandrr/data/trip/models/trip_entity_validation_result.dart';
+import 'package:wandrr/data/trip/services/conflict_detection/entity_change.dart';
 
 import 'itinerary_plan_data.dart';
 
-abstract class ItineraryFacade extends Equatable implements TripEntity {
-  String get tripId;
-
+abstract class ItineraryFacade extends Equatable
+    implements TripEntity<ItineraryValidationError> {
   DateTime get day;
 
   ItineraryPlanData get planData;
@@ -27,42 +27,27 @@ abstract class ItineraryFacade extends Equatable implements TripEntity {
   LodgingFacade? get checkOutLodging;
 
   LodgingFacade? get fullDayLodging;
-}
 
-abstract class ItineraryModelEventHandler extends ItineraryFacade
-    implements Dispose {
-  Stream<
-      CollectionItemChangeMetadata<
-          CollectionItemChangeSet<ItineraryPlanData>>> get planDataStream;
-
-  Future<bool> updatePlanData(ItineraryPlanData planData);
-
-  void addTransit(TransitFacade transitToAdd);
-
-  void removeTransit(TransitFacade transit);
-
-  set checkInLodging(LodgingFacade? lodging);
-
-  set checkOutLodging(LodgingFacade? lodging);
-
-  set fullDayLodging(LodgingFacade? lodging);
+  Stream<CollectionItemChangeMetadata<Changeset<ItineraryPlanData>>>
+      get planDataStream;
 }
 
 abstract class ItineraryFacadeCollection<T extends ItineraryFacade>
     extends IterableBase<T> {
   T getItineraryForDay(DateTime dateTime);
+
+  bool get isLoaded;
+
+  Stream<bool> get onLoaded;
 }
 
 abstract class ItineraryFacadeCollectionEventHandler
-    extends ItineraryFacadeCollection<ItineraryModelEventHandler>
-    implements Dispose {
-  Future<void> updateTripDays(DateTime startDate, DateTime endDate);
-
+    extends ItineraryFacadeCollection<ItineraryFacade> implements Dispose {
   /// Prepares itinerary day changes and sight updates to be executed in an external WriteBatch.
   /// This allows all changes (itinerary days + sight updates) to be committed atomically in a single batch.
   ///
   /// Returns a Future that resolves to a function which updates local state after batch commits.
-  Future<Future<void> Function()> prepareTripDaysUpdate(
+  Future<void Function()> prepareTripDaysUpdate(
     WriteBatch batch,
     DateTime startDate,
     DateTime endDate,
@@ -72,8 +57,13 @@ abstract class ItineraryFacadeCollectionEventHandler
 
   /// Prepares sight updates only (for conflict resolution, without changing trip days).
   /// Returns a Future that resolves to a function which updates local state after batch commits.
-  Future<Future<void> Function()> prepareSightUpdates(
+  void prepareSightUpdates(
     WriteBatch batch,
     Iterable<SightChange> sightChanges,
   );
+
+  /// Queues a Firestore write for [planData].  The snapshot listener is the
+  /// sole event source and will emit on [ItineraryFacade.planDataStream] with
+  /// the correct isFromExplicitAction value derived from the pending-IDs set.
+  void updatePlanData(ItineraryPlanData planData);
 }

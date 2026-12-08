@@ -5,6 +5,7 @@ import 'package:wandrr/data/trip/models/budgeting/expense_category.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/app/widgets/date_picker.dart';
+import 'package:wandrr/presentation/app/widgets/option_grid_picker.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/editor_theme.dart';
 import 'package:wandrr/presentation/trip/widgets/expense_editing/expenditure_edit_tile.dart';
 import 'package:wandrr/presentation/trip/widgets/note_editor.dart';
@@ -20,15 +21,14 @@ class ExpenseEditor extends StatelessWidget {
   // UI constants
   static const double _kBadgeHorizontalPadding = 12.0;
   static const double _kBadgeVerticalPadding = 8.0;
-  static const double _kSectionSpacingLarge = 16.0;
   static const double _kSectionSpacingSmall = 12.0;
 
   ExpenseFacade get _expense => expenseBearingTripEntity.expense;
 
   ExpenseEditor({
-    super.key,
     required this.expenseBearingTripEntity,
     required this.onExpenseUpdated,
+    super.key,
   });
 
   @override
@@ -36,59 +36,52 @@ class ExpenseEditor extends StatelessWidget {
     _descriptionFieldController.text = _expense.description ?? '';
     _titleEditingController.text = expenseBearingTripEntity.title;
     _initializeCategoryNames(context);
-    return context.isBigLayout
-        ? _buildBigLayout(context)
-        : _buildSmallLayout(context);
-  }
-
-  Column _buildSmallLayout(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildCategoryBadge(context),
+        // Title + Paid On combined — saves one full section's worth of margins
         EditorTheme.createSection(
           context: context,
-          child: _buildTitleField(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildTitleField(context),
+              const SizedBox(height: 10),
+              EditorTheme.createSectionHeader(
+                context,
+                icon: Icons.calendar_today_rounded,
+                title: 'Paid On',
+                iconColor: context.isLightTheme
+                    ? AppColors.success
+                    : AppColors.successLight,
+              ),
+              const SizedBox(height: 8),
+              PlatformDatePicker(
+                onDateSelected: (dateTime) {
+                  _expense.dateTime = dateTime;
+                  onExpenseUpdated();
+                },
+                selectedDate: _expense.dateTime,
+              ),
+            ],
+          ),
         ),
-        _buildPaidOnSection(context),
         _buildDescriptionSection(context),
         _buildPaymentDetailsSection(context),
       ],
     );
   }
 
-  Column _buildBigLayout(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildCategoryBadge(context),
-        EditorTheme.createSection(
-          context: context,
-          child: _buildTitleField(context),
-        ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: 2,
-              child: Column(
-                children: [
-                  _buildPaidOnSection(context),
-                  _buildDescriptionSection(context),
-                ],
-              ),
-            ),
-            Expanded(
-              flex: 3,
-              child: _buildPaymentDetailsSection(context),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   Widget _buildCategoryBadge(BuildContext context) {
+    final items = _categoryNames.entries
+        .map((e) => OptionGridItem<ExpenseCategory>(
+              value: e.key,
+              icon: _iconsForCategories[e.key]!,
+              label: e.value,
+            ))
+        .toList();
+
     return Row(
       children: [
         Flexible(
@@ -98,13 +91,14 @@ class ExpenseEditor extends StatelessWidget {
               horizontal: _kBadgeHorizontalPadding,
               vertical: _kBadgeVerticalPadding,
             ),
-            child: _CategoryPicker(
-              callback: (category) {
+            child: OptionGridPicker<ExpenseCategory>(
+              items: items,
+              selectedValue: expenseBearingTripEntity.category,
+              overlayTitle: context.localizations.category,
+              onChanged: (category) {
                 expenseBearingTripEntity.category = category;
                 onExpenseUpdated();
               },
-              category: expenseBearingTripEntity.category,
-              categories: _categoryNames,
             ),
           ),
         ),
@@ -116,14 +110,14 @@ class ExpenseEditor extends StatelessWidget {
   BoxDecoration _buildBadgeDecoration(BuildContext context) {
     final isLightTheme = context.isLightTheme;
     final cardBorderRadius =
-        EditorTheme.getCardBorderRadius(context.isBigLayout);
+        EditorTheme.getCardBorderRadius(isBigLayout: context.isBigLayout);
     return BoxDecoration(
-      gradient: EditorTheme.createPrimaryGradient(isLightTheme),
+      gradient: EditorTheme.createPrimaryGradient(isLightTheme: isLightTheme),
       borderRadius: BorderRadius.only(
         topLeft: Radius.circular(cardBorderRadius - 2),
         bottomRight: const Radius.circular(16),
       ),
-      boxShadow: [EditorTheme.createBadgeShadow(isLightTheme)],
+      boxShadow: [EditorTheme.createBadgeShadow(isLightTheme: isLightTheme)],
     );
   }
 
@@ -136,7 +130,6 @@ class ExpenseEditor extends StatelessWidget {
         title: 'Payment Details',
         iconColor:
             context.isLightTheme ? AppColors.error : AppColors.errorLight,
-        useLargeText: context.isBigLayout,
       ),
       ExpenditureEditTile(
         callback: (paidBy, splitBy, totalExpense) {
@@ -165,26 +158,6 @@ class ExpenseEditor extends StatelessWidget {
     );
   }
 
-  Widget _buildPaidOnSection(BuildContext context) {
-    return _wrapInSection(
-      context,
-      EditorTheme.createSectionHeader(
-        context,
-        icon: Icons.calendar_today_rounded,
-        title: 'Paid On',
-        iconColor:
-            context.isLightTheme ? AppColors.success : AppColors.successLight,
-      ),
-      PlatformDatePicker(
-        onDateSelected: (dateTime) {
-          _expense.dateTime = dateTime;
-          onExpenseUpdated();
-        },
-        selectedDate: _expense.dateTime,
-      ),
-    );
-  }
-
   Widget _wrapInSection(BuildContext context, Widget header, Widget child) {
     return EditorTheme.createSection(
       context: context,
@@ -192,10 +165,7 @@ class ExpenseEditor extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           header,
-          SizedBox(
-              height: context.isBigLayout
-                  ? _kSectionSpacingLarge
-                  : _kSectionSpacingSmall),
+          const SizedBox(height: _kSectionSpacingSmall),
           child,
         ],
       ),
@@ -224,7 +194,9 @@ class ExpenseEditor extends StatelessWidget {
   Widget _buildTitleField(BuildContext context) {
     final isEditable = expenseBearingTripEntity is StandaloneExpense;
     return TextField(
+      key: const ValueKey('ExpenseEditor_Title_TextField'),
       controller: _titleEditingController,
+      scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
       onChanged: isEditable
           ? (newTitle) {
               expenseBearingTripEntity.title = newTitle;
@@ -236,102 +208,6 @@ class ExpenseEditor extends StatelessWidget {
         hintText: 'Enter expense name...',
       ),
       enabled: isEditable,
-    );
-  }
-}
-
-class _CategoryPicker extends StatefulWidget {
-  final Function(ExpenseCategory expenseCategory)? callback;
-  final Map<ExpenseCategory, String> categories;
-  final ExpenseCategory category;
-
-  const _CategoryPicker({
-    required this.callback,
-    required this.category,
-    required this.categories,
-  });
-
-  @override
-  State<_CategoryPicker> createState() => _CategoryPickerState();
-}
-
-class _CategoryPickerState extends State<_CategoryPicker> {
-  late ExpenseCategory _category;
-
-  @override
-  void initState() {
-    super.initState();
-    _category = widget.category;
-  }
-
-  @override
-  void didUpdateWidget(covariant _CategoryPicker oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.category != widget.category) {
-      setState(() {
-        _category = widget.category;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return DropdownButton<ExpenseCategory>(
-      value: _category,
-      isExpanded: true,
-      selectedItemBuilder: (context) => widget.categories.keys
-          .map(
-            (expenseCategory) => DropdownMenuItem<ExpenseCategory>(
-              value: expenseCategory,
-              child: Padding(
-                padding: const EdgeInsets.all(4.0),
-                child: Row(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                      child: Icon(_iconsForCategories[expenseCategory]!),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                      child: Text(widget.categories[expenseCategory]!),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-          .toList(),
-      items: widget.categories.keys
-          .map(
-            (expenseCategory) => DropdownMenuItem<ExpenseCategory>(
-              value: expenseCategory,
-              child: Padding(
-                padding: const EdgeInsets.all(4.0),
-                child: Row(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                      child: Icon(_iconsForCategories[expenseCategory]!),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                      child: Text(widget.categories[expenseCategory]!),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-          .toList(),
-      onChanged: widget.callback == null
-          ? null
-          : (selectedExpenseCategory) {
-              if (selectedExpenseCategory != null) {
-                _category = selectedExpenseCategory;
-                setState(() {});
-                widget.callback!(selectedExpenseCategory);
-              }
-            },
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
@@ -13,15 +14,98 @@ class Note {
   Note(this.text);
 }
 
+// ---------------------------------------------------------------------------
+// URL-highlighting TextEditingController
+// ---------------------------------------------------------------------------
+
+/// Detects URLs in the text and renders them with a distinct style
+/// (blue + underline) while the user types, without interfering with
+/// normal editing or IME composing sessions.
+class _LinkHighlightingController extends TextEditingController {
+  static final _urlRegex = RegExp(
+    r'https?://[^\s"<>]+|www\.[^\s"<>]+',
+    caseSensitive: false,
+  );
+
+  /// Returns every URL [Match] found in the current text.
+  Iterable<RegExpMatch> get urlMatches => _urlRegex.allMatches(value.text);
+
+  /// Returns the URL string that overlaps with [position], or null.
+  String? urlAtPosition(int position) {
+    if (position < 0) return null;
+    for (final m in urlMatches) {
+      if (m.start <= position && position <= m.end) {
+        return m.group(0);
+      }
+    }
+    return null;
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    required bool withComposing,
+    TextStyle? style,
+  }) {
+    // While the keyboard has an active composing region (mobile IME),
+    // show the composing underline via default logic and skip URL styling
+    // to avoid caret jumps.
+    if (value.isComposingRangeValid && withComposing) {
+      final composingStyle = (style ?? const TextStyle()).copyWith(
+        decoration: TextDecoration.underline,
+      );
+      return TextSpan(style: style, children: [
+        TextSpan(text: text.substring(0, value.composing.start)),
+        TextSpan(
+          style: composingStyle,
+          text: text.substring(value.composing.start, value.composing.end),
+        ),
+        TextSpan(text: text.substring(value.composing.end)),
+      ]);
+    }
+
+    // Build spans, coloring URL segments distinctly.
+    final spans = <InlineSpan>[];
+    var lastEnd = 0;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final linkColor = isDark ? AppColors.infoLight : AppColors.info;
+    final linkStyle = (style ?? const TextStyle()).copyWith(
+      color: linkColor,
+      decoration: TextDecoration.underline,
+      decorationColor: linkColor,
+    );
+
+    for (final m in _urlRegex.allMatches(text)) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(
+          text: text.substring(lastEnd, m.start),
+          style: style,
+        ));
+      }
+      spans.add(TextSpan(text: m.group(0)!, style: linkStyle));
+      lastEnd = m.end;
+    }
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd), style: style));
+    }
+
+    return TextSpan(style: style, children: spans);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// NoteEditor widget
+// ---------------------------------------------------------------------------
+
 class NoteEditor extends StatefulWidget {
   // The editor now receives a single, stable Note object
   final Note note;
   final VoidCallback onChanged;
 
   const NoteEditor({
-    super.key,
     required this.note,
     required this.onChanged,
+    super.key,
   });
 
   @override
@@ -34,13 +118,14 @@ class _NoteEditorState extends State<NoteEditor>
   bool get wantKeepAlive => true;
 
   // Controller & focus management
-  late TextEditingController _controller;
+  late _LinkHighlightingController _controller;
   final FocusNode _keyboardFocusNode = FocusNode();
   final FocusNode _textFieldFocusNode = FocusNode();
 
   // State
   String _previousText = '';
   bool _currentLineHasBulletState = false;
+  String? _urlAtCursor; // URL under the cursor — drives the launch button
 
   // Styling & formatting constants (reused UI values)
   static const double _kSpacingSmall = 8.0;
@@ -51,21 +136,18 @@ class _NoteEditorState extends State<NoteEditor>
   @override
   void initState() {
     super.initState();
-    // Initialize controller with the note's text
-    _controller = TextEditingController(text: widget.note.text);
+    _controller = _LinkHighlightingController()..text = widget.note.text;
     _previousText = _controller.text;
     _controller.addListener(_onControllerChanged);
+    _controller.addListener(_updateBulletState);
+    _controller.addListener(_updateUrlAtCursor);
 
     // Notify parent when focus is lost (user done editing)
     _textFieldFocusNode.addListener(_onFocusChanged);
-
-    // Update bullet state when cursor moves
-    _controller.addListener(_updateBulletState);
   }
 
   void _onFocusChanged() {
     if (!_textFieldFocusNode.hasFocus) {
-      // User stopped editing, update parent UI (title/preview)
       widget.onChanged();
     }
   }
@@ -73,8 +155,6 @@ class _NoteEditorState extends State<NoteEditor>
   @override
   void didUpdateWidget(covariant NoteEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // If the Note object itself has changed (e.g., due to reordering)
-    // update the controller.
     if (widget.note != oldWidget.note) {
       final newNote = widget.note.text;
       _controller.text = newNote;
@@ -87,31 +167,58 @@ class _NoteEditorState extends State<NoteEditor>
     _textFieldFocusNode.removeListener(_onFocusChanged);
     _controller.removeListener(_onControllerChanged);
     _controller.removeListener(_updateBulletState);
+    _controller.removeListener(_updateUrlAtCursor);
     _controller.dispose();
     _keyboardFocusNode.dispose();
     _textFieldFocusNode.dispose();
     super.dispose();
   }
 
-  /// Listener for text changes; updates model, handles bullet continuation.
+  // ── Listeners ──────────────────────────────────────────────────────────────
+
   void _onControllerChanged() {
     final newText = _controller.text;
     final caret = _controller.selection.start;
 
-    // **THE FIX**: Mutate the stable Note object's text property
     widget.note.text = newText;
 
     if (caret > 0 && caret <= newText.length) {
       final insertedNewline = newText.length == _previousText.length + 1 &&
           newText[caret - 1] == '\n';
-      if (insertedNewline) _maybeAutoContinueBullet(newText, caret);
+      if (insertedNewline) {
+        _maybeAutoContinueBullet(newText, caret);
+      }
     }
     _previousText = newText;
-
-    // **THE FIX**: It is now safe to call this on every keystroke
-    // because the key in CommonCollapsibleTab (ObjectKey(note)) is stable.
     widget.onChanged();
   }
+
+  void _updateBulletState() {
+    final hasBullet = _currentLineHasBullet();
+    if (_currentLineHasBulletState != hasBullet) {
+      setState(() => _currentLineHasBulletState = hasBullet);
+    }
+  }
+
+  void _updateUrlAtCursor() {
+    final url = _controller.urlAtPosition(_controller.selection.baseOffset);
+    if (url != _urlAtCursor) {
+      setState(() => _urlAtCursor = url);
+    }
+  }
+
+  // ── URL launcher ───────────────────────────────────────────────────────────
+
+  Future<void> _launchUrl(String raw) async {
+    final urlStr = raw.startsWith('http') ? raw : 'https://$raw';
+    final uri = Uri.tryParse(urlStr);
+    if (uri == null) return;
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  // ── Bullet auto-continue ───────────────────────────────────────────────────
 
   void _maybeAutoContinueBullet(String text, int caret) {
     if (caret < 1) return;
@@ -132,9 +239,8 @@ class _NoteEditorState extends State<NoteEditor>
       final updated =
           text.substring(0, caret) + newPrefix + text.substring(caret);
       final newCaret = caret + newPrefix.length;
-
       _previousText = updated;
-      widget.note.text = updated; // Update the object
+      widget.note.text = updated;
       _controller.value = TextEditingValue(
         text: updated,
         selection: TextSelection.collapsed(offset: newCaret),
@@ -142,24 +248,27 @@ class _NoteEditorState extends State<NoteEditor>
     }
   }
 
+  // ── Build ──────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    super.build(context); // Required for AutomaticKeepAliveClientMixin
+    super.build(context);
     final isLightTheme = context.isLightTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildToolbar(),
+        _buildToolbar(isLightTheme),
         const SizedBox(height: _kSpacingSmall),
         KeyboardListener(
           focusNode: _keyboardFocusNode,
           onKeyEvent: _handleKeyEvent,
           child: TextField(
+            key: const ValueKey('NoteEditor_TextField'),
             focusNode: _textFieldFocusNode,
             controller: _controller,
             keyboardType: TextInputType.multiline,
             maxLines: null,
-            scrollPadding: const EdgeInsets.only(bottom: 250),
+            scrollPadding: const EdgeInsets.only(top: 24.0, bottom: 50),
             decoration: InputDecoration(
               hintText: '${context.localizations.writeYourNoteHere}…',
               filled: true,
@@ -177,31 +286,46 @@ class _NoteEditorState extends State<NoteEditor>
     );
   }
 
-  Widget _buildToolbar() {
+  Widget _buildToolbar(bool isLight) {
+    final urlColor = isLight ? AppColors.info : AppColors.infoLight;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
+        // Bullet toggle
         IconButton(
           icon: Icon(
             Icons.format_list_bulleted,
-            color: _currentLineHasBulletState ? Colors.blue : null,
+            size: 20,
+            color: _currentLineHasBulletState
+                ? (isLight
+                    ? AppColors.brandPrimary
+                    : AppColors.brandPrimaryLight)
+                : null,
           ),
+          tooltip: 'Toggle bullet',
+          visualDensity: VisualDensity.compact,
           onPressed: () {
             _toggleBulletForSelection(forceAdd: !_currentLineHasBulletState);
             _textFieldFocusNode.requestFocus();
           },
         ),
+        // Indent / outdent
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              icon: const Icon(Icons.format_indent_decrease),
+              icon: const Icon(Icons.format_indent_decrease, size: 20),
+              tooltip: 'Decrease indent',
+              visualDensity: VisualDensity.compact,
               onPressed: () {
                 _outdentCurrentLine();
                 _textFieldFocusNode.requestFocus();
               },
             ),
             IconButton(
-              icon: const Icon(Icons.format_indent_increase),
+              icon: const Icon(Icons.format_indent_increase, size: 20),
+              tooltip: 'Increase indent',
+              visualDensity: VisualDensity.compact,
               onPressed: () {
                 _indentCurrentLine();
                 _textFieldFocusNode.requestFocus();
@@ -209,9 +333,25 @@ class _NoteEditorState extends State<NoteEditor>
             ),
           ],
         ),
+        // Open URL button — visible only when cursor is on a link
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: _urlAtCursor != null
+              ? IconButton(
+                  key: const ValueKey('url_launch'),
+                  icon: Icon(Icons.open_in_new_rounded,
+                      size: 20, color: urlColor),
+                  tooltip: 'Open link',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _launchUrl(_urlAtCursor!),
+                )
+              : const SizedBox(key: ValueKey('url_none'), width: 40),
+        ),
       ],
     );
   }
+
+  // ── Bullet helpers ─────────────────────────────────────────────────────────
 
   bool _currentLineHasBullet() {
     final text = _controller.text;
@@ -220,44 +360,28 @@ class _NoteEditorState extends State<NoteEditor>
 
     final start = selection.start;
     final end = selection.end;
-
     final prevNewline = start > 0 ? text.lastIndexOf('\n', start - 1) : -1;
-    final selectionStartLineStart = prevNewline + 1;
-
+    final lineStart = prevNewline + 1;
     final nextNewline = text.indexOf(
         '\n', end > start && text[end - 1] == '\n' ? end - 1 : end);
-    final selectionEndLineEnd = nextNewline == -1 ? text.length : nextNewline;
+    final lineEnd = nextNewline == -1 ? text.length : nextNewline;
 
-    if (selectionStartLineStart >= selectionEndLineEnd) return false;
-
-    final selectedLinesRaw =
-        text.substring(selectionStartLineStart, selectionEndLineEnd);
+    if (lineStart >= lineEnd) return false;
+    final selectedLinesRaw = text.substring(lineStart, lineEnd);
     final lines = selectedLinesRaw.split('\n');
 
-    bool anyNonEmpty = false;
-    for (var lineRaw in lines) {
+    var anyNonEmpty = false;
+    for (final lineRaw in lines) {
       final line = lineRaw.trimLeft();
       if (line.isEmpty) continue;
       anyNonEmpty = true;
       final hasBullet = line.startsWith(_kBulletPrefix) ||
           line.startsWith('- ') ||
           line.startsWith('* ');
-      if (!hasBullet) {
-        return false;
-      }
+      if (!hasBullet) return false;
     }
-
     if (!anyNonEmpty && lines.length == 1) return false;
     return anyNonEmpty;
-  }
-
-  void _updateBulletState() {
-    final hasBullet = _currentLineHasBullet();
-    if (_currentLineHasBulletState != hasBullet) {
-      setState(() {
-        _currentLineHasBulletState = hasBullet;
-      });
-    }
   }
 
   void _toggleBulletForSelection({bool forceAdd = false}) {
@@ -269,7 +393,6 @@ class _NoteEditorState extends State<NoteEditor>
 
     final prevNewline = start > 0 ? text.lastIndexOf('\n', start - 1) : -1;
     final selectionStartLineStart = prevNewline + 1;
-
     final nextNewline = text.indexOf(
         '\n', end > start && text[end - 1] == '\n' ? end - 1 : end);
     final selectionEndLineEnd = nextNewline == -1 ? text.length : nextNewline;
@@ -279,60 +402,52 @@ class _NoteEditorState extends State<NoteEditor>
     final lines = selectedLinesRaw.split('\n');
     final updatedLines = <String>[];
 
-    for (var lineRaw in lines) {
+    for (final lineRaw in lines) {
       final leadingSpacesLen = lineRaw.length - lineRaw.trimLeft().length;
       final indent = lineRaw.substring(0, leadingSpacesLen);
       final lineContent = lineRaw.substring(leadingSpacesLen);
-
       final hasBullet = lineContent.startsWith(_kBulletPrefix) ||
           lineContent.startsWith('- ') ||
           lineContent.startsWith('* ');
 
-      String updatedLine = lineRaw;
-
+      var updatedLine = lineRaw;
       if (hasBullet && !forceAdd) {
-        String contentAfterBullet;
+        String content;
         if (lineContent.startsWith(_kBulletPrefix)) {
-          contentAfterBullet = lineContent.substring(_kBulletPrefix.length);
-        } else if (lineContent.startsWith('- ')) {
-          contentAfterBullet = lineContent.substring(2);
-        } else if (lineContent.startsWith('* ')) {
-          contentAfterBullet = lineContent.substring(2);
+          content = lineContent.substring(_kBulletPrefix.length);
+        } else if (lineContent.startsWith('- ') ||
+            lineContent.startsWith('* ')) {
+          content = lineContent.substring(2);
         } else {
-          contentAfterBullet = lineContent;
+          content = lineContent;
         }
-        updatedLine = indent + contentAfterBullet;
+        updatedLine = indent + content;
       } else if (!hasBullet && forceAdd) {
         updatedLine = indent + _kBulletPrefix + lineContent;
       }
-
       updatedLines.add(updatedLine);
     }
 
     int mapOffset(int offset) {
       if (offset <= selectionStartLineStart) return offset;
-      int mapped = selectionStartLineStart;
-      int currentOriginalOffset = selectionStartLineStart;
-
-      for (int i = 0; i < lines.length; i++) {
+      var mapped = selectionStartLineStart;
+      var currentOriginalOffset = selectionStartLineStart;
+      for (var i = 0; i < lines.length; i++) {
         final originalLine = lines[i];
         final updatedLine = updatedLines[i];
-
-        int lineOriginalEnd = currentOriginalOffset + originalLine.length;
-        bool isLast = i == lines.length - 1;
-        int nextOriginalOffset = lineOriginalEnd + (isLast ? 0 : 1);
-
+        final lineOriginalEnd = currentOriginalOffset + originalLine.length;
+        final isLast = i == lines.length - 1;
+        final nextOriginalOffset = lineOriginalEnd + (isLast ? 0 : 1);
         if (offset <= nextOriginalOffset) {
-          int offsetInLine = offset - currentOriginalOffset;
+          final offsetInLine = offset - currentOriginalOffset;
           if (offsetInLine > originalLine.length) {
             return mapped + updatedLine.length + (offset - lineOriginalEnd);
           }
           final leadingSpacesLen =
               originalLine.length - originalLine.trimLeft().length;
-          int lengthDiff = updatedLine.length - originalLine.length;
-
+          final lengthDiff = updatedLine.length - originalLine.length;
           if (offsetInLine >= leadingSpacesLen) {
-            int newOffsetInLine = offsetInLine + lengthDiff;
+            var newOffsetInLine = offsetInLine + lengthDiff;
             if (newOffsetInLine < leadingSpacesLen && lengthDiff < 0) {
               newOffsetInLine = leadingSpacesLen;
             }
@@ -341,7 +456,6 @@ class _NoteEditorState extends State<NoteEditor>
             return mapped + offsetInLine;
           }
         }
-
         mapped += updatedLine.length + (isLast ? 0 : 1);
         currentOriginalOffset = nextOriginalOffset;
       }
@@ -352,20 +466,19 @@ class _NoteEditorState extends State<NoteEditor>
     final newText = text.substring(0, selectionStartLineStart) +
         updatedSelectionText +
         text.substring(selectionEndLineEnd);
-
-    int newBase = mapOffset(selection.baseOffset);
-    int newExtent = mapOffset(selection.extentOffset);
+    final newBase = mapOffset(selection.baseOffset);
+    final newExtent = mapOffset(selection.extentOffset);
 
     _previousText = newText;
-    widget.note.text = newText; // Update the object
+    widget.note.text = newText;
     _controller.value = TextEditingValue(
       text: newText,
       selection: TextSelection(baseOffset: newBase, extentOffset: newExtent),
     );
-
-    // For toolbar actions, notify immediately for UI feedback
     widget.onChanged();
   }
+
+  // ── Indent helpers ─────────────────────────────────────────────────────────
 
   void _handleKeyEvent(KeyEvent event) {
     if (event is KeyDownEvent) {
@@ -381,15 +494,14 @@ class _NoteEditorState extends State<NoteEditor>
 
   void _indentCurrentLine() {
     final (lineStart, lineEnd, line) = _currentLineData();
-    final newLine = _kIndentUnit + line;
-    _replaceLine(lineStart, lineEnd, newLine, _kIndentUnit.length);
+    _replaceLine(lineStart, lineEnd, _kIndentUnit + line, _kIndentUnit.length);
   }
 
   void _outdentCurrentLine() {
     final (lineStart, lineEnd, line) = _currentLineData();
     if (line.startsWith(_kIndentUnit)) {
-      final newLine = line.substring(_kIndentUnit.length);
-      _replaceLine(lineStart, lineEnd, newLine, -_kIndentUnit.length);
+      _replaceLine(lineStart, lineEnd, line.substring(_kIndentUnit.length),
+          -_kIndentUnit.length);
     }
   }
 
@@ -399,15 +511,12 @@ class _NoteEditorState extends State<NoteEditor>
         newLine +
         _controller.text.substring(end);
     final newCaret = (caret + caretDelta).clamp(start, newText.length);
-
     _previousText = newText;
-    widget.note.text = newText; // Update the object
+    widget.note.text = newText;
     _controller.value = TextEditingValue(
       text: newText,
       selection: TextSelection.collapsed(offset: newCaret),
     );
-
-    // For toolbar actions, notify immediately for UI feedback
     widget.onChanged();
   }
 
@@ -419,7 +528,6 @@ class _NoteEditorState extends State<NoteEditor>
     final lineStart = prevNewline + 1;
     final nextNewline = text.indexOf('\n', caret);
     final lineEnd = nextNewline == -1 ? text.length : nextNewline;
-    final line = text.substring(lineStart, lineEnd);
-    return (lineStart, lineEnd, line);
+    return (lineStart, lineEnd, text.substring(lineStart, lineEnd));
   }
 }

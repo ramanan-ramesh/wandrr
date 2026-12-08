@@ -112,6 +112,9 @@ class AppLocalizationsTa extends AppLocalizations {
   String get checklists => 'சரிபார்ப்புப் பட்டியல்கள்';
 
   @override
+  String get clearTime => 'நேரத்தை அழி';
+
+  @override
   String get checklist => 'சரிபார்ப்புப் பட்டியல்';
 
   @override
@@ -520,4 +523,99 @@ class AppLocalizationsTa extends AppLocalizations {
 
   @override
   String get pastTrips => 'Past Trips';
+
+  @override
+  String get printTrip => 'Print Trip';
+
+  @override
+  String get documentTitle => 'Document Title';
+
+  @override
+  String get sectionsToInclude => 'Include in PDF';
+
+  @override
+  String get sightsPlaces => 'Sights / Places';
+
+  @override
+  String get transitOptions => 'Transit';
+
+  @override
+  String get includeInterCityTransit => 'Inter-city travels';
+
+  @override
+  String get includeIntraCityTransit => 'Intra-city travels';
+
+  @override
+  String get selectTransits => 'Select transits';
+
+  @override
+  String get allTransitsSelected => 'All transits selected';
+
+  @override
+  String nTransitsSelected(int count) {
+    return '$count transits selected';
+  }
+
+  @override
+  String get generatePdf => 'Generate PDF';
+
+  @override
+  String get generatingPdf => 'Generating…';
+
+  @override
+  String get pdfGenerationFailed => 'Failed to generate PDF';
+
+  @override
+  String get tripCreationFailed =>
+      'உங்கள் பயணத்தை உருவாக்கும்போது ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.';
+
+  @override
+  String get mergeLegs => 'Merge legs';
+
+  @override
+  String get showLegs => 'Show legs';
+
+  @override
+  String nLegs(int count) {
+    return '$count legs';
+  }
+
+  @override
+  String get tripDataLoading => 'Loading trip data…';
+
+  @override
+  String get noTransitsAvailable => 'No transits available';
+
+  @override
+  String get openTripFirstToPrint => 'Open the trip first to print it';
+
+  @override
+  String get changeThumbnail => '???????? ??????';
+
+  @override
+  String get tripStatusActive => '?????????????';
+
+  @override
+  String get tripStatusTomorrow => '????';
+
+  @override
+  String tripStatusInDays(int count) {
+    return '$count ?????????';
+  }
+
+  @override
+  String get startYourAdventure => 'உங்கள் சாகசப் பயணத்தை தொடங்குங்கள்';
+
+  @override
+  String get noTripsSubtitle =>
+      'உங்கள் முதல் பயணத்தை திட்டமிடுங்கள் மற்றும் வாழ்நாள் முழுவதும் நினைவுகளை உருவாக்குங்கள்.';
+
+  @override
+  String get debt => 'கடன்';
+
+  @override
+  String get breakdown => 'விவரம்';
+
+  @override
+  String get noEventsScheduled => 'இந்த நாளுக்கு நிகழ்வுகள் திட்டமிடப்படவில்லை';
 }
