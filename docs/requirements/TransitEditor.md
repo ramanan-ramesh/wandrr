@@ -140,6 +140,18 @@
 
 - **REQ_TRA_048**: A journey total can reflect expenses across all included legs.
 
+###### TransitEditor.Journey.Expense.EntryMode
+
+- **REQ_TRA_051**: The user can choose whether a journey's cost is entered once for the whole journey or entered separately for each leg.
+
+- **REQ_TRA_052**: When entering one combined cost for the whole journey, the per-leg cost entry is hidden.
+
+- **REQ_TRA_053**: When entering costs separately per leg, each leg shows its own cost entry.
+
+- **REQ_TRA_054**: Switching to a single combined cost carries over the amounts already entered per leg as the starting combined amount.
+
+- **REQ_TRA_055**: The journey total shown to the user reflects the current cost entry choice and updates immediately when the cost is edited.
+
 ##### TransitEditor.Journey.Conflicts
 
 - **REQ_TRA_049**: Changing any journey leg time can require conflict review before saving.

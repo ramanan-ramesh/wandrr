@@ -34,6 +34,14 @@
 
 - **REQ_BUD_018**: Activating a linked expense opens the relevant stay, transit, or itinerary editing flow.
 
+###### BudgetingPage.Expenses.Item.MultiLegJourney
+
+- **REQ_BUD_030**: A multi-leg journey appears as a single expense entry describing the journey's source and destination, instead of one entry per leg.
+
+- **REQ_BUD_031**: The amount shown for a multi-leg journey entry is the total cost across all of its legs, regardless of whether that cost was entered once for the whole journey or per leg.
+
+- **REQ_BUD_032**: Activating a multi-leg journey entry opens the journey editing flow for all of its legs.
+
 ##### BudgetingPage.Expenses.Delete
 
 - **REQ_BUD_019**: Standalone expenses can be deleted from the expenses section.

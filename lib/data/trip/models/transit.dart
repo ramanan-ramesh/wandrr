@@ -18,6 +18,15 @@ class TransitFacade extends Equatable
   /// If null, this is a standalone transit leg.
   String? journeyId;
 
+  /// How the cost of this leg's journey is entered/displayed: `'single'`
+  /// when one combined amount is entered for the whole journey (kept on the
+  /// first leg), or `'perLeg'` when each leg's cost is entered separately.
+  /// Stored on every leg of the journey (redundantly, like [journeyId]) so
+  /// the mode is remembered regardless of which leg is opened first. Null
+  /// means the mode has never been explicitly chosen; callers should treat
+  /// this the same as `'perLeg'`.
+  String? journeyExpenseEntryMode;
+
   TransitOption transitOption;
 
   LocationFacade? departureLocation;
@@ -64,6 +73,7 @@ class TransitFacade extends Equatable
       required this.arrivalLocation,
       required this.expense,
       this.journeyId,
+      this.journeyExpenseEntryMode,
       this.confirmationId,
       this.id,
       this.operator,
@@ -79,6 +89,7 @@ class TransitFacade extends Equatable
       required Iterable<String> allTripContributors,
       required String defaultCurrency,
       this.journeyId,
+      this.journeyExpenseEntryMode,
       String? notes})
       : notes = notes ?? '',
         expense = ExpenseFacade(
@@ -97,6 +108,7 @@ class TransitFacade extends Equatable
       arrivalLocation: arrivalLocation?.clone(),
       expense: expense.clone(),
       journeyId: journeyId,
+      journeyExpenseEntryMode: journeyExpenseEntryMode,
       confirmationId: confirmationId,
       id: id,
       operator: operator,
@@ -113,6 +125,7 @@ class TransitFacade extends Equatable
     arrivalLocation = transitModelFacade.arrivalLocation;
     expense = transitModelFacade.expense;
     journeyId = transitModelFacade.journeyId;
+    journeyExpenseEntryMode = transitModelFacade.journeyExpenseEntryMode;
     confirmationId = transitModelFacade.confirmationId;
     operator = transitModelFacade.operator;
     notes = transitModelFacade.notes;
@@ -222,6 +235,7 @@ class TransitFacade extends Equatable
         arrivalLocation,
         expense,
         _n(journeyId),
+        _n(journeyExpenseEntryMode),
         _n(confirmationId),
         id,
         _n(operator),

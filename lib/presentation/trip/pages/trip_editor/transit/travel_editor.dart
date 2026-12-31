@@ -27,11 +27,18 @@ class TravelEditor extends StatefulWidget {
   /// Used for connecting legs in a journey
   final DateTime? minDepartureDateTime;
 
+  /// Whether this leg's own Payment Details section should be rendered.
+  /// Set to false by the journey editor when the journey is in
+  /// single-expense mode, since a single combined editor covers the whole
+  /// journey's cost in that case.
+  final bool showExpenseSection;
+
   const TravelEditor({
     required this.transitFacade,
     required this.onTransitUpdated,
     this.validityNotifier,
     this.minDepartureDateTime,
+    this.showExpenseSection = true,
     super.key,
   });
 
@@ -71,7 +78,8 @@ class _TravelEditorState extends State<TravelEditor> {
           _buildConfirmationAndNotesSection()
         else
           _buildNotesSection(),
-        if (_needsPriorBooking) _createPaymentDetailsSection(context),
+        if (_needsPriorBooking && widget.showExpenseSection)
+          _createPaymentDetailsSection(context),
       ],
     );
   }

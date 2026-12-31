@@ -1,15 +1,31 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:wandrr/blocs/trip/events.dart';
 import 'package:wandrr/blocs/trip_entity_editor/events.dart';
+import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/location/location.dart';
 import 'package:wandrr/data/trip/models/location/location_timezone_date_time.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/transit_journey.dart';
 import 'package:wandrr/data/trip/services/transit_journey_service.dart';
+import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/trip/bloc_extensions.dart';
+import 'package:wandrr/presentation/trip/pages/trip_editor/editor_theme.dart';
 import 'package:wandrr/presentation/trip/pages/trip_editor/transit/travel_editor.dart';
 import 'package:wandrr/presentation/trip/repository_extensions.dart';
+import 'package:wandrr/presentation/trip/widgets/expense_editing/expenditure_edit_tile.dart';
+
+/// How the cost of a multi-leg journey is entered.
+enum JourneyExpenseEntryMode {
+  /// A single combined cost is entered once, on the first (canonical) leg;
+  /// all other legs' amounts are kept at zero so the journey's total (summed
+  /// across legs) stays correct.
+  singleExpense,
+
+  /// Each leg's cost is entered and edited independently.
+  perLeg,
+}
 
 /// Editor for multi-leg transit journeys
 /// Shows collapsible sections for each leg with journey overview
@@ -43,6 +59,13 @@ class JourneyEditorState extends State<JourneyEditor> {
   /// Get all legs in this journey (for saving)
   List<TransitFacade> get legs => List.unmodifiable(_legs);
 
+  JourneyExpenseEntryMode _expenseEntryMode = JourneyExpenseEntryMode.perLeg;
+
+  /// Bumped whenever any leg's expense data changes, so the footer total can
+  /// refresh without requiring the whole editor (and its text fields) to
+  /// rebuild.
+  final ValueNotifier<int> _expenseVersion = ValueNotifier<int>(0);
+
   /// Whether this is a new journey (no existing legs in DB)
   bool get isNewJourney =>
       _legs.isEmpty || _legs.every((l) => l.id == null || l.id!.isEmpty);
@@ -65,7 +88,14 @@ class JourneyEditorState extends State<JourneyEditor> {
     }
   }
 
+  @override
+  void dispose() {
+    _expenseVersion.dispose();
+    super.dispose();
+  }
+
   /// Save all legs of the journey to the database.
+
   ///
   /// Also flushes legs that were removed via [_removeLeg] since they are
   /// deferred until the user confirms with the FAB, not deleted immediately.
@@ -156,7 +186,64 @@ class JourneyEditorState extends State<JourneyEditor> {
     final expandedLegIndex =
         indexOfInitialTransit >= 0 ? indexOfInitialTransit : 0;
     _expandedStates = List.generate(_legs.length, (i) => i == expandedLegIndex);
+    _expenseEntryMode = _inferExpenseEntryMode(_legs);
     _isInitialized = true;
+  }
+
+  /// Infers the journey's expense display mode from the persisted
+  /// [TransitFacade.journeyExpenseEntryMode] field, which is written onto
+  /// every leg whenever the toggle is changed (see
+  /// [_onExpenseEntryModeChanged]) so it survives reopening the editor
+  /// later. Falls back to [JourneyExpenseEntryMode.perLeg] — the default —
+  /// when no leg has an explicit mode stored yet (e.g. brand-new journeys,
+  /// or journeys created before this field existed).
+  JourneyExpenseEntryMode _inferExpenseEntryMode(List<TransitFacade> legs) {
+    if (legs.length < 2) {
+      return JourneyExpenseEntryMode.perLeg;
+    }
+    final storedValue = legs
+        .map((leg) => leg.journeyExpenseEntryMode)
+        .firstWhere((value) => value != null, orElse: () => null);
+    return _modeFromStoredValue(storedValue);
+  }
+
+  JourneyExpenseEntryMode _modeFromStoredValue(String? value) {
+    return value == _singleExpenseModeValue
+        ? JourneyExpenseEntryMode.singleExpense
+        : JourneyExpenseEntryMode.perLeg;
+  }
+
+  static const _singleExpenseModeValue = 'single';
+  static const _perLegModeValue = 'perLeg';
+
+  static String _modeToStoredValue(JourneyExpenseEntryMode mode) =>
+      mode == JourneyExpenseEntryMode.singleExpense
+          ? _singleExpenseModeValue
+          : _perLegModeValue;
+
+  /// Stamps the current [_expenseEntryMode] onto every leg so it is
+  /// persisted (redundantly, like `journeyId`) and remembered the next time
+  /// this journey is opened, regardless of which leg is loaded first.
+  void _persistExpenseEntryModeOnAllLegs() {
+    final value = _modeToStoredValue(_expenseEntryMode);
+    for (final leg in _legs) {
+      leg.journeyExpenseEntryMode = value;
+    }
+  }
+
+  void _onExpenseEntryModeChanged(JourneyExpenseEntryMode newMode) {
+    if (newMode == _expenseEntryMode) {
+      return;
+    }
+    setState(() {
+      if (newMode == JourneyExpenseEntryMode.singleExpense) {
+        _journeyService.consolidateExpenseOntoFirstLeg(_legs);
+      }
+      _expenseEntryMode = newMode;
+      _persistExpenseEntryModeOnAllLegs();
+    });
+    _expenseVersion.value++;
+    widget.onJourneyUpdated();
   }
 
   void _toggleLegExpansion(int index) {
@@ -184,9 +271,10 @@ class JourneyEditorState extends State<JourneyEditor> {
   void _addNewLeg() {
     final tripData = context.activeTrip;
     final contributors = tripData.tripMetadata.contributors;
+    final isConvertingFromStandalone = _journeyId == null;
 
     // Generate journeyId if this is converting from standalone
-    if (_journeyId == null) {
+    if (isConvertingFromStandalone) {
       _journeyId = DateTime.now().millisecondsSinceEpoch.toString();
       // Update existing leg with journeyId
       _legs.first.journeyId = _journeyId;
@@ -199,6 +287,7 @@ class JourneyEditorState extends State<JourneyEditor> {
       allTripContributors: contributors,
       defaultCurrency: tripData.tripMetadata.budget.currency,
       journeyId: _journeyId,
+      journeyExpenseEntryMode: _modeToStoredValue(_expenseEntryMode),
     );
 
     // Pre-fill departure from last leg's arrival
@@ -214,6 +303,17 @@ class JourneyEditorState extends State<JourneyEditor> {
       // New leg has no departure time yet so sort won't change order,
       // but call it for consistency.
       _sortLegs();
+      if (isConvertingFromStandalone) {
+        // First time this becomes a journey. Default to per-leg entry
+        // (the standard default) unless the single leg already had an
+        // explicitly stored mode.
+        _expenseEntryMode =
+            _modeFromStoredValue(_legs.first.journeyExpenseEntryMode);
+        _persistExpenseEntryModeOnAllLegs();
+        if (_expenseEntryMode == JourneyExpenseEntryMode.singleExpense) {
+          _journeyService.consolidateExpenseOntoFirstLeg(_legs);
+        }
+      }
     });
 
     widget.onJourneyUpdated();
@@ -225,10 +325,19 @@ class JourneyEditorState extends State<JourneyEditor> {
     }
 
     final legToRemove = _legs[index];
+    final isRemovingCanonicalExpense =
+        _expenseEntryMode == JourneyExpenseEntryMode.singleExpense &&
+            index == 0;
 
     setState(() {
       _legs.removeAt(index);
       _expandedStates.removeAt(index);
+
+      if (isRemovingCanonicalExpense && _legs.isNotEmpty) {
+        // The removed leg held the whole journey's combined cost - migrate
+        // it onto the new first leg so the total isn't lost.
+        _legs.first.expense.copyWith(legToRemove.expense);
+      }
 
       // If only one leg remains, it becomes a standalone transit (no journeyId).
       if (_journeyService.cleanupJourneyIdIfLoneLeg(_legs)) {
@@ -253,6 +362,7 @@ class JourneyEditorState extends State<JourneyEditor> {
     context.addTripEntityEditorEvent<TransitFacade>(
         UpdateJourney(_legs, removedLegIds: _removedLegIds()));
 
+    _expenseVersion.value++;
     widget.onJourneyUpdated();
   }
 
@@ -264,11 +374,27 @@ class JourneyEditorState extends State<JourneyEditor> {
       // Time or location might have changed, trigger conflict scan
       context.addTripEntityEditorEvent<TransitFacade>(
           UpdateJourney(_legs, removedLegIds: _removedLegIds()));
+    } else {
+      // Expense edits don't need a full rebuild, but the footer total still
+      // needs to reflect the change.
+      _expenseVersion.value++;
     }
     widget.onJourneyUpdated();
   }
 
+  /// Handles edits made through the combined (single-expense) editor, which
+  /// always writes onto the canonical (first) leg's expense.
+  void _handleCombinedExpenseUpdated(
+      Map<String, double> paidBy, List<String> splitBy, Money totalExpense) {
+    final canonical = _legs.first;
+    canonical.expense.paidBy = Map.from(paidBy);
+    canonical.expense.splitBy = List.from(splitBy);
+    canonical.expense.currency = totalExpense.currency;
+    _onLegUpdated(0, needsRebuild: false);
+  }
+
   /// Deletes all legs of the current journey.  /// Returns the number of dispatched delete operations.
+
   int deleteEntireJourney(BuildContext context) {
     var operationCount = 0;
     for (final leg in _legs) {
@@ -313,12 +439,21 @@ class JourneyEditorState extends State<JourneyEditor> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Journey route header with delete option (only for multi-leg journeys)
+        // Journey route header with expense-mode toggle and delete option
+        // (only for multi-leg journeys)
         if (hasMultipleLegs && journey != null)
           JourneyRouteHeader(
             journey: journey,
+            expenseEntryMode: _expenseEntryMode,
+            onExpenseEntryModeChanged: _onExpenseEntryModeChanged,
             onDeleteJourney: () => _showDeleteJourneyDialog(context),
           ),
+
+        // Combined expense editor - shown only in single-expense mode, in
+        // place of each leg's own Payment Details section.
+        if (hasMultipleLegs &&
+            _expenseEntryMode == JourneyExpenseEntryMode.singleExpense)
+          _buildCombinedExpenseSection(context),
 
         // Leg editors - use shrinkWrap since we're in an unbounded context
         ListView.builder(
@@ -340,8 +475,36 @@ class JourneyEditorState extends State<JourneyEditor> {
           JourneySummaryFooter(
             journey: journey,
             targetCurrency: context.activeTrip.tripMetadata.budget.currency,
+            expenseVersion: _expenseVersion,
           ),
       ],
+    );
+  }
+
+  Widget _buildCombinedExpenseSection(BuildContext context) {
+    final canonical = _legs.first;
+    return EditorTheme.createSection(
+      context: context,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          EditorTheme.createSectionHeader(
+            context,
+            icon: Icons.account_balance_wallet,
+            title: 'Payment Details',
+            iconColor: Theme.of(context).brightness == Brightness.light
+                ? AppColors.warning
+                : AppColors.warningLight,
+          ),
+          const SizedBox(height: 12),
+          ExpenditureEditTile(
+            key: ValueKey('journey_expense_${canonical.id ?? 'new'}'),
+            expenseFacade: canonical.expense,
+            isEditable: true,
+            callback: _handleCombinedExpenseUpdated,
+          ),
+        ],
+      ),
     );
   }
 
@@ -397,6 +560,9 @@ class JourneyEditorState extends State<JourneyEditor> {
       onLegUpdated: ({bool needsRebuild = true}) =>
           _onLegUpdated(index, needsRebuild: needsRebuild),
       minDepartureDateTime: minDepartureDateTime,
+      // In single-expense mode, the combined editor (shown above the legs
+      // list) is the only place the journey's cost is edited.
+      showExpenseSection: _expenseEntryMode == JourneyExpenseEntryMode.perLeg,
     );
   }
 
@@ -429,10 +595,14 @@ class JourneyEditorState extends State<JourneyEditor> {
 /// Compact visual representation of the journey route
 class JourneyRouteHeader extends StatelessWidget {
   final TransitJourneyFacade journey;
+  final JourneyExpenseEntryMode expenseEntryMode;
+  final ValueChanged<JourneyExpenseEntryMode> onExpenseEntryModeChanged;
   final VoidCallback? onDeleteJourney;
 
   const JourneyRouteHeader({
     required this.journey,
+    required this.expenseEntryMode,
+    required this.onExpenseEntryModeChanged,
     this.onDeleteJourney,
     super.key,
   });
@@ -468,6 +638,7 @@ class JourneyRouteHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Route overview: city chips, transit icons and layover indicators.
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -475,45 +646,28 @@ class JourneyRouteHeader extends StatelessWidget {
               children: _buildRouteWidgets(context),
             ),
           ),
+          const SizedBox(height: 12),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: isLightTheme
+                ? AppColors.brandPrimary.withValues(alpha: 0.15)
+                : AppColors.brandPrimaryLight.withValues(alpha: 0.15),
+          ),
+          const SizedBox(height: 12),
+          // Expense display boundary (title + toggle), with the delete
+          // action directly below so both stay close together without
+          // squeezing the toggle's width (which previously caused its
+          // labels to wrap).
+          _ExpenseDisplayBoundary(
+            selectedMode: expenseEntryMode,
+            onChanged: onExpenseEntryModeChanged,
+          ),
           if (onDeleteJourney != null) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Material(
-                color: isLightTheme
-                    ? AppColors.error.withValues(alpha: 0.1)
-                    : AppColors.error.withValues(alpha: 0.2),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onDeleteJourney,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.delete_rounded,
-                            size: 18,
-                            color: isLightTheme
-                                ? AppColors.error
-                                : AppColors.errorLight),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Delete Journey',
-                          style:
-                              Theme.of(context).textTheme.labelMedium?.copyWith(
-                                    color: isLightTheme
-                                        ? AppColors.error
-                                        : AppColors.errorLight,
-                                  ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: _DeleteJourneyButton(onPressed: onDeleteJourney!),
             ),
           ],
         ],
@@ -586,6 +740,165 @@ class JourneyRouteHeader extends StatelessWidget {
       return '${hours}h${minutes > 0 ? ' ${minutes}m' : ''}';
     }
     return '${minutes}m';
+  }
+}
+
+/// Groups the "Expense display" title together with the merged/per-leg
+/// toggle under a single visual boundary, so the two are read as one
+/// cohesive control rather than two unrelated widgets floating in the
+/// header.
+class _ExpenseDisplayBoundary extends StatelessWidget {
+  final JourneyExpenseEntryMode selectedMode;
+  final ValueChanged<JourneyExpenseEntryMode> onChanged;
+
+  const _ExpenseDisplayBoundary({
+    required this.selectedMode,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isLightTheme = Theme.of(context).brightness == Brightness.light;
+    final accent =
+        isLightTheme ? AppColors.brandPrimary : AppColors.brandPrimaryLight;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface.withValues(
+              alpha: isLightTheme ? 0.7 : 0.35,
+            ),
+        borderRadius: BorderRadius.zero,
+        border: Border.all(color: accent, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            context.localizations.expenseDisplay,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: _ExpenseEntryModeToggle(
+              selectedMode: selectedMode,
+              onChanged: onChanged,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Delete Journey" action, placed directly below the expense-display
+/// boundary so both the display-mode control and the destructive action
+/// remain close together and equally accessible.
+class _DeleteJourneyButton extends StatelessWidget {
+  final VoidCallback onPressed;
+
+  const _DeleteJourneyButton({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    final isLightTheme = Theme.of(context).brightness == Brightness.light;
+    final color = isLightTheme ? AppColors.error : AppColors.errorLight;
+
+    return Material(
+      color: isLightTheme
+          ? AppColors.error.withValues(alpha: 0.1)
+          : AppColors.error.withValues(alpha: 0.2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: BorderSide(color: color.withValues(alpha: 0.4)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.delete_rounded, size: 18, color: color),
+              const SizedBox(width: 6),
+              Text(
+                'Delete Journey',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Toggle between entering one combined cost for the whole journey
+/// ("Merged") and entering a cost per leg ("Per leg").
+class _ExpenseEntryModeToggle extends StatelessWidget {
+  final JourneyExpenseEntryMode selectedMode;
+  final ValueChanged<JourneyExpenseEntryMode> onChanged;
+
+  const _ExpenseEntryModeToggle({
+    required this.selectedMode,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Journey expense entry mode',
+      child: SegmentedButton<JourneyExpenseEntryMode>(
+        showSelectedIcon: false,
+        style: const ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: WidgetStatePropertyAll(
+            TextStyle(overflow: TextOverflow.visible),
+          ),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 4),
+          ),
+        ),
+        segments: [
+          ButtonSegment(
+            value: JourneyExpenseEntryMode.singleExpense,
+            icon: const Icon(Icons.call_merge_rounded, size: 16),
+            label: Text(
+              context.localizations.mergeLegs,
+              softWrap: false,
+              maxLines: 1,
+              overflow: TextOverflow.visible,
+            ),
+          ),
+          ButtonSegment(
+            value: JourneyExpenseEntryMode.perLeg,
+            icon: const Icon(Icons.list_alt_rounded, size: 16),
+            label: Text(
+              context.localizations.showLegs,
+              softWrap: false,
+              maxLines: 1,
+              overflow: TextOverflow.visible,
+            ),
+          ),
+        ],
+        selected: {selectedMode},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
   }
 }
 
@@ -752,6 +1065,11 @@ class CollapsibleLegSection extends StatelessWidget {
   /// Minimum allowed departure date time (previous leg's arrival time)
   final DateTime? minDepartureDateTime;
 
+  /// Whether this leg's own Payment Details section should be shown. Hidden
+  /// when the journey is in single-expense mode, since the combined editor
+  /// (shown once, above the legs list) covers the whole journey's cost.
+  final bool showExpenseSection;
+
   const CollapsibleLegSection({
     required this.leg,
     required this.legNumber,
@@ -762,6 +1080,7 @@ class CollapsibleLegSection extends StatelessWidget {
     required this.onRemove,
     required this.onLegUpdated,
     this.minDepartureDateTime,
+    this.showExpenseSection = true,
     super.key,
   });
 
@@ -803,6 +1122,7 @@ class CollapsibleLegSection extends StatelessWidget {
                 transitFacade: leg,
                 onTransitUpdated: onLegUpdated,
                 minDepartureDateTime: minDepartureDateTime,
+                showExpenseSection: showExpenseSection,
               ),
             ),
             crossFadeState: isExpanded
@@ -998,9 +1318,15 @@ class JourneySummaryFooter extends StatefulWidget {
   /// Target currency for expense display (usually trip's default currency)
   final String targetCurrency;
 
+  /// Bumped by the parent editor whenever any leg's expense data changes, so
+  /// the total can be recalculated without requiring the whole editor (and
+  /// its text fields) to rebuild.
+  final ValueListenable<int>? expenseVersion;
+
   const JourneySummaryFooter({
     required this.journey,
     required this.targetCurrency,
+    this.expenseVersion,
     super.key,
   });
 
@@ -1015,16 +1341,27 @@ class _JourneySummaryFooterState extends State<JourneySummaryFooter> {
   @override
   void initState() {
     super.initState();
+    widget.expenseVersion?.addListener(_calculateTotalExpense);
     _calculateTotalExpense();
   }
 
   @override
   void didUpdateWidget(covariant JourneySummaryFooter oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.expenseVersion != widget.expenseVersion) {
+      oldWidget.expenseVersion?.removeListener(_calculateTotalExpense);
+      widget.expenseVersion?.addListener(_calculateTotalExpense);
+    }
     if (oldWidget.journey != widget.journey ||
         oldWidget.targetCurrency != widget.targetCurrency) {
       _calculateTotalExpense();
     }
+  }
+
+  @override
+  void dispose() {
+    widget.expenseVersion?.removeListener(_calculateTotalExpense);
+    super.dispose();
   }
 
   Future<void> _calculateTotalExpense() async {
