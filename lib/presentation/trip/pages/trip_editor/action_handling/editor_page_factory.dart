@@ -5,6 +5,7 @@ import 'package:wandrr/data/trip/models/budgeting/expense.dart';
 import 'package:wandrr/data/trip/models/itinerary/itinerary_plan_data.dart';
 import 'package:wandrr/data/trip/models/lodging.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
+import 'package:wandrr/data/trip/models/transit_journey.dart';
 import 'package:wandrr/data/trip/models/trip_data.dart';
 import 'package:wandrr/data/trip/models/trip_entity.dart';
 import 'package:wandrr/data/trip/models/trip_metadata.dart';
@@ -183,6 +184,8 @@ class EditorPageFactory {
   Widget? createExpenseEditorPage(ExpenseBearingTripEntity entity) {
     if (entity is StandaloneExpense) {
       return _createExpensePage(entity);
+    } else if (entity is TransitJourneyExpenseEntry) {
+      return _createTransitPage(entity.legs.first);
     } else if (entity is TransitFacade) {
       return _createExpenseBearingTripEntityEditorPage<TransitFacade>(entity);
     } else if (entity is LodgingFacade) {

@@ -1162,16 +1162,22 @@ abstract class AppLocalizations {
   /// **'Something went wrong while creating your trip. Please try again.'**
   String get tripCreationFailed;
 
+  /// No description provided for @expenseDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Expense display'**
+  String get expenseDisplay;
+
   /// No description provided for @mergeLegs.
   ///
   /// In en, this message translates to:
-  /// **'Merge legs'**
+  /// **'Merged'**
   String get mergeLegs;
 
   /// No description provided for @showLegs.
   ///
   /// In en, this message translates to:
-  /// **'Show legs'**
+  /// **'Per leg'**
   String get showLegs;
 
   /// No description provided for @nLegs.

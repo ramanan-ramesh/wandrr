@@ -570,10 +570,13 @@ class AppLocalizationsTa extends AppLocalizations {
       'உங்கள் பயணத்தை உருவாக்கும்போது ஏதோ தவறு நடந்தது. மீண்டும் முயற்சிக்கவும்.';
 
   @override
-  String get mergeLegs => 'Merge legs';
+  String get expenseDisplay => 'செலவு காட்சி';
 
   @override
-  String get showLegs => 'Show legs';
+  String get mergeLegs => 'இணைக்கப்பட்டது';
+
+  @override
+  String get showLegs => 'ஒவ்வொரு கட்டமாக';
 
   @override
   String nLegs(int count) {

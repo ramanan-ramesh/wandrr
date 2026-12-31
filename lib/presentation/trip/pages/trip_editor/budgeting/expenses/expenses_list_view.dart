@@ -8,6 +8,9 @@ import 'package:wandrr/data/app/repository_extensions.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense_category.dart';
 import 'package:wandrr/data/trip/models/budgeting/expense_sort_options.dart';
+import 'package:wandrr/data/trip/models/transit.dart';
+import 'package:wandrr/data/trip/models/transit_journey.dart';
+import 'package:wandrr/data/trip/services/transit_journey_service.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
 import 'package:wandrr/presentation/app/widgets/text.dart';
@@ -337,7 +340,12 @@ class _ExpenseListViewState extends State<ExpenseListView> {
     final activeTrip = context.activeTrip;
     final list = <ExpenseBearingTripEntity>[];
     list.addAll(activeTrip.expenseCollection.items);
-    list.addAll(activeTrip.transitCollection.items);
+    // Multi-leg journeys are collapsed into a single aggregate entry
+    // (source to destination) instead of one row per leg.
+    final journeyService =
+        TransitJourneyServiceFacade(activeTrip.transitCollection);
+    list.addAll(journeyService
+        .groupForExpenseDisplay(activeTrip.transitCollection.items));
     list.addAll(activeTrip.lodgingCollection.items);
     list.addAll(activeTrip.itineraryCollection
         .expand((itineraryPlanData) => itineraryPlanData.planData.sights));
@@ -439,7 +447,34 @@ class _ExpenseListItemState extends State<_ExpenseListItem> {
           child: IntrinsicHeight(
             child: TripEntityUpdateHandler<ExpenseBearingTripEntity>(
               shouldRebuild: (beforeUpdate, afterUpdate) {
-                if (beforeUpdate.id == _expenseBearingTripEntity.id) {
+                final current = _expenseBearingTripEntity;
+                // Journey aggregate rows are not stored entities themselves -
+                // reconcile them whenever one of their underlying legs
+                // changes (matched by journeyId) instead of by id.
+                if (current is TransitJourneyExpenseEntry) {
+                  if (afterUpdate is! TransitFacade ||
+                      afterUpdate.journeyId != current.journeyId) {
+                    return false;
+                  }
+                  final legs = context.activeTrip.transitCollection.items
+                      .where((leg) => leg.journeyId == current.journeyId)
+                      .toList();
+                  if (legs.length <= 1) {
+                    // The journey no longer has multiple legs; the next
+                    // create/delete-triggered list refresh will replace this
+                    // row entirely.
+                    return false;
+                  }
+                  _expenseBearingTripEntity = TransitJourneyExpenseEntry(
+                    TransitJourneyFacade(
+                      journeyId: current.journeyId,
+                      tripId: current.journey.tripId,
+                      unsortedLegs: legs,
+                    ),
+                  );
+                  return true;
+                }
+                if (beforeUpdate.id == current.id) {
                   _expenseBearingTripEntity = afterUpdate;
                   return true;
                 }

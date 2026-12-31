@@ -565,10 +565,13 @@ class AppLocalizationsHi extends AppLocalizations {
       'आपकी यात्रा बनाते समय कुछ गड़बड़ हो गई। कृपया पुनः प्रयास करें।';
 
   @override
-  String get mergeLegs => 'Merge legs';
+  String get expenseDisplay => 'व्यय प्रदर्शन';
 
   @override
-  String get showLegs => 'Show legs';
+  String get mergeLegs => 'मिला हुआ';
+
+  @override
+  String get showLegs => 'प्रति चरण';
 
   @override
   String nLegs(int count) {

@@ -564,10 +564,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Something went wrong while creating your trip. Please try again.';
 
   @override
-  String get mergeLegs => 'Merge legs';
+  String get expenseDisplay => 'Expense display';
 
   @override
-  String get showLegs => 'Show legs';
+  String get mergeLegs => 'Merged';
+
+  @override
+  String get showLegs => 'Per leg';
 
   @override
   String nLegs(int count) {

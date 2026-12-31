@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:wandrr/data/store/models/model_collection.dart';
 import 'package:wandrr/data/trip/models/api_service.dart';
+import 'package:wandrr/data/trip/models/budgeting/expense.dart';
 import 'package:wandrr/data/trip/models/budgeting/money.dart';
 import 'package:wandrr/data/trip/models/transit.dart';
 import 'package:wandrr/data/trip/models/transit_journey.dart';
@@ -42,6 +43,22 @@ abstract class TransitJourneyServiceFacade {
     required List<TransitFacade> legs,
     required String targetCurrency,
   });
+
+  /// Groups raw per-leg transits for expense-centric display (e.g. the
+  /// budgeting expense list): legs with no journeyId (or whose journeyId has
+  /// no sibling legs) are returned as-is, while legs sharing a journeyId are
+  /// collapsed into a single [TransitJourneyExpenseEntry] describing the
+  /// whole journey.
+  Iterable<ExpenseBearingTripEntity> groupForExpenseDisplay(
+      Iterable<TransitFacade> transits);
+
+  /// Consolidates the combined cost of [legs] onto `legs.first` (summing each
+  /// contributor's paid amount across legs that share the first leg's
+  /// currency, and unioning `splitBy`), then zeroes out the remaining legs'
+  /// amounts so the journey's total - summed across all legs - stays
+  /// unchanged. Mutates the given facades in place. Used when the user
+  /// switches a journey from per-leg to single-expense entry.
+  void consolidateExpenseOntoFirstLeg(List<TransitFacade> legs);
 
   factory TransitJourneyServiceFacade(
     ModelCollectionFacade<TransitFacade> transits, {
@@ -164,4 +181,74 @@ class TransitJourneyService implements TransitJourneyServiceFacade {
 
   List<TransitFacade> _getLegsForJourney(String journeyId) =>
       _legCollection.items.where((leg) => leg.journeyId == journeyId).toList();
+
+  @override
+  Iterable<ExpenseBearingTripEntity> groupForExpenseDisplay(
+      Iterable<TransitFacade> transits) {
+    final transitList = transits.toList();
+    final result = <ExpenseBearingTripEntity>[];
+    final handledJourneyIds = <String>{};
+
+    for (final transit in transitList) {
+      final journeyId = transit.journeyId;
+      if (journeyId == null) {
+        result.add(transit);
+        continue;
+      }
+      if (!handledJourneyIds.add(journeyId)) {
+        // This journey's aggregate entry was already added.
+        continue;
+      }
+
+      final legs =
+          transitList.where((leg) => leg.journeyId == journeyId).toList();
+      if (legs.length <= 1) {
+        // Orphaned journeyId with no sibling legs - treat as standalone.
+        result.add(transit);
+        continue;
+      }
+      result.add(TransitJourneyExpenseEntry(TransitJourneyFacade(
+        journeyId: journeyId,
+        tripId: transit.tripId,
+        unsortedLegs: legs,
+      )));
+    }
+
+    return result;
+  }
+
+  @override
+  void consolidateExpenseOntoFirstLeg(List<TransitFacade> legs) {
+    if (legs.length < 2) {
+      return;
+    }
+    final canonical = legs.first;
+    final canonicalCurrency = canonical.expense.currency;
+    final mergedPaidBy = <String, double>{};
+    final mergedSplitBy = <String>{};
+
+    for (final leg in legs) {
+      mergedSplitBy.addAll(leg.expense.splitBy);
+      mergedSplitBy.addAll(leg.expense.paidBy.keys);
+      if (leg.expense.currency == canonicalCurrency) {
+        leg.expense.paidBy.forEach((contributor, amount) {
+          mergedPaidBy[contributor] = (mergedPaidBy[contributor] ?? 0) + amount;
+        });
+      }
+    }
+    // Ensure every contributor has an entry (defaulting to 0) so the combined
+    // editor shows all tripmates, not just those who already had an amount.
+    for (final contributor in mergedSplitBy) {
+      mergedPaidBy.putIfAbsent(contributor, () => 0);
+    }
+
+    canonical.expense.paidBy = mergedPaidBy;
+    canonical.expense.splitBy = mergedSplitBy.toList();
+
+    for (final leg in legs.skip(1)) {
+      leg.expense.currency = canonicalCurrency;
+      leg.expense.splitBy = mergedSplitBy.toList();
+      leg.expense.paidBy = {for (final c in mergedSplitBy) c: 0.0};
+    }
+  }
 }
