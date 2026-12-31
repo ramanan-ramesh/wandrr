@@ -250,7 +250,6 @@ class _TripCreatorDialogState extends State<TripCreatorDialog>
       BuildContext context, CurrencyData currencyInfo) {
     return PlatformMoneyEditField(
       textInputAction: TextInputAction.done,
-      allCurrencies: context.supportedCurrencies,
       selectedCurrency: currencyInfo,
       onAmountUpdated: (updatedAmount) {
         _currentTripMetadata.budget = Money(

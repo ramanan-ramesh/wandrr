@@ -195,6 +195,28 @@ class BudgetingService implements BudgetingServiceModifier {
   @override
   String formatCurrency(Money money) => _currencyFormatter.format(money);
 
+  @override
+  Future<Map<String, double>?> convertToTripCurrency(
+      Map<String, double> amountsByContributor, String currency) async {
+    if (currency == defaultCurrency) {
+      return Map.from(amountsByContributor);
+    }
+    final converted = <String, double>{};
+    for (final entry in amountsByContributor.entries) {
+      if (entry.value == 0) {
+        converted[entry.key] = 0;
+        continue;
+      }
+      final value = await _currencyConverter.queryData(
+          (Money(currency: currency, amount: entry.value), defaultCurrency));
+      if (value == null) {
+        return null;
+      }
+      converted[entry.key] = (value * 100).roundToDouble() / 100;
+    }
+    return converted;
+  }
+
   // ---------------------------------------------------------------------------
   // Internal subscription management
   // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:wandrr/data/trip/models/budgeting/currency_data.dart';
 import 'package:wandrr/l10n/extension.dart';
 import 'package:wandrr/presentation/app/theming/app_colors.dart';
+import 'package:wandrr/presentation/trip/repository_extensions.dart';
 
 /// Read-only total expense display with a currency picker button.
 /// The amount is displayed as plain text (not editable) with a button
@@ -9,14 +10,16 @@ import 'package:wandrr/presentation/app/theming/app_colors.dart';
 class TotalExpenseDisplay extends StatefulWidget {
   final double amount;
   final CurrencyData selectedCurrency;
-  final Iterable<CurrencyData> allCurrencies;
   final Function(CurrencyData) onCurrencySelected;
+
+  /// When false, the currency is locked because the expense is already paid.
+  final bool isCurrencyEditable;
 
   const TotalExpenseDisplay({
     required this.amount,
     required this.selectedCurrency,
-    required this.allCurrencies,
     required this.onCurrencySelected,
+    this.isCurrencyEditable = true,
     super.key,
   });
 
@@ -36,7 +39,7 @@ class _TotalExpenseDisplayState extends State<TotalExpenseDisplay> {
   void initState() {
     super.initState();
     _searchController = TextEditingController();
-    _filteredCurrencies = widget.allCurrencies.toList();
+    _filteredCurrencies = context.supportedCurrencies.toList();
     _previousAmount = widget.amount;
   }
 
@@ -45,6 +48,9 @@ class _TotalExpenseDisplayState extends State<TotalExpenseDisplay> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.amount != widget.amount) {
       _previousAmount = oldWidget.amount;
+    }
+    if (!widget.isCurrencyEditable && _isSearchingCurrency) {
+      _isSearchingCurrency = false;
     }
   }
 
@@ -60,7 +66,7 @@ class _TotalExpenseDisplayState extends State<TotalExpenseDisplay> {
       _isSearchingCurrency = !_isSearchingCurrency;
       if (_isSearchingCurrency) {
         _searchController.clear();
-        _filteredCurrencies = widget.allCurrencies.toList();
+        _filteredCurrencies = context.supportedCurrencies.toList();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _searchFocusNode.requestFocus();
         });
@@ -71,13 +77,13 @@ class _TotalExpenseDisplayState extends State<TotalExpenseDisplay> {
   void _updateSearch(String searchText) {
     setState(() {
       if (searchText.isEmpty) {
-        _filteredCurrencies = widget.allCurrencies.toList();
+        _filteredCurrencies = context.supportedCurrencies.toList();
       } else {
         final searchLower = searchText.toLowerCase();
-        final byName = widget.allCurrencies.where(
+        final byName = context.supportedCurrencies.where(
           (c) => c.name.toLowerCase().contains(searchLower),
         );
-        final byCode = widget.allCurrencies.where(
+        final byCode = context.supportedCurrencies.where(
           (c) => c.code.toLowerCase().contains(searchLower),
         );
         _filteredCurrencies = [
@@ -104,6 +110,14 @@ class _TotalExpenseDisplayState extends State<TotalExpenseDisplay> {
     }
   }
 
+  Widget _wrapWithLockedTooltip(Widget child) {
+    if (widget.isCurrencyEditable) {
+      return child;
+    }
+    return Tooltip(
+        message: context.localizations.paidExpenseCurrencyLocked, child: child);
+  }
+
   Widget _buildDisplayMode(BuildContext context) {
     final isLightTheme = Theme.of(context).brightness == Brightness.light;
 
@@ -123,46 +137,50 @@ class _TotalExpenseDisplayState extends State<TotalExpenseDisplay> {
         key: _buttonKey,
         children: [
           // Currency button
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: _toggleMode,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: isLightTheme
-                      ? AppColors.brandPrimary.withValues(alpha: 0.1)
-                      : AppColors.brandPrimaryLight.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
+          _wrapWithLockedTooltip(
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: widget.isCurrencyEditable ? _toggleMode : null,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
                     color: isLightTheme
-                        ? AppColors.brandPrimary.withValues(alpha: 0.3)
-                        : AppColors.brandPrimaryLight.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.selectedCurrency.symbol,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: isLightTheme
-                                ? AppColors.brandPrimary
-                                : AppColors.brandPrimaryLight,
-                          ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.arrow_drop_down,
-                      size: 20,
+                        ? AppColors.brandPrimary.withValues(alpha: 0.1)
+                        : AppColors.brandPrimaryLight.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
                       color: isLightTheme
-                          ? AppColors.brandPrimary
-                          : AppColors.brandPrimaryLight,
+                          ? AppColors.brandPrimary.withValues(alpha: 0.3)
+                          : AppColors.brandPrimaryLight.withValues(alpha: 0.3),
                     ),
-                  ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.selectedCurrency.symbol,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: isLightTheme
+                                  ? AppColors.brandPrimary
+                                  : AppColors.brandPrimaryLight,
+                            ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        widget.isCurrencyEditable
+                            ? Icons.arrow_drop_down
+                            : Icons.lock_outline_rounded,
+                        size: widget.isCurrencyEditable ? 20 : 16,
+                        color: isLightTheme
+                            ? AppColors.brandPrimary
+                            : AppColors.brandPrimaryLight,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

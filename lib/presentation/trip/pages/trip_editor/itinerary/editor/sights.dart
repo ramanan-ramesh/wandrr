@@ -336,10 +336,11 @@ class _ItinerarySightsEditorState extends State<ItinerarySightsEditor> {
           key: ValueKey('expense_${sight.id ?? 'new'}'),
           expenseFacade: sight.expense,
           isEditable: true,
-          callback: (paidBy, splitBy, totalExpense) {
+          callback: (paidBy, splitBy, totalExpense, {required isPaid}) {
             sight.expense.paidBy = Map.from(paidBy);
             sight.expense.splitBy = List.from(splitBy);
             sight.expense.currency = totalExpense.currency;
+            sight.expense.isPaid = isPaid;
             notifyParent();
           },
         ),

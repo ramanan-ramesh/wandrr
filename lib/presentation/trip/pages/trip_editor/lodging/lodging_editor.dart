@@ -147,10 +147,11 @@ class _LodgingEditorState extends State<LodgingEditor> {
           ExpenditureEditTile(
             expenseFacade: _lodging.expense,
             isEditable: true,
-            callback: (paidBy, splitBy, totalExpense) {
+            callback: (paidBy, splitBy, totalExpense, {required isPaid}) {
               _lodging.expense.paidBy = Map.from(paidBy);
               _lodging.expense.splitBy = List.from(splitBy);
               _lodging.expense.currency = totalExpense.currency;
+              _lodging.expense.isPaid = isPaid;
               widget.onLodgingUpdated();
             },
           ),

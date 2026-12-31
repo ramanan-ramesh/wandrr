@@ -152,7 +152,6 @@ class _CopyTripDialogState extends State<CopyTripDialog> {
                   (c) => c.code == _budget.currency,
                   orElse: () => context.supportedCurrencies.first);
               return PlatformMoneyEditField(
-                allCurrencies: context.supportedCurrencies,
                 selectedCurrency: currencyInfo,
                 initialAmount: _budget.amount,
                 isAmountEditable: true,

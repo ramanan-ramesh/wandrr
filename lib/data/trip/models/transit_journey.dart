@@ -90,12 +90,18 @@ class TransitJourneyExpenseEntry extends Equatable
     final paidBy = <String, double>{};
     final splitBy = <String>{};
     DateTime? earliestExpenseDate;
+    var hasChargedLeg = false;
+    var areAllChargedLegsPaid = true;
     for (final leg in journey.legs) {
       splitBy.addAll(leg.expense.splitBy);
       if (leg.expense.currency == canonicalCurrency) {
         leg.expense.paidBy.forEach((contributor, amount) {
           paidBy[contributor] = (paidBy[contributor] ?? 0) + amount;
         });
+      }
+      if (leg.expense.totalExpense.amount > 0) {
+        hasChargedLeg = true;
+        areAllChargedLegsPaid &= leg.expense.isPaid;
       }
       final legDate = leg.expense.dateTime;
       if (legDate != null &&
@@ -109,6 +115,7 @@ class TransitJourneyExpenseEntry extends Equatable
       paidBy: paidBy,
       splitBy: splitBy.toList(),
       dateTime: earliestExpenseDate ?? journey.legs.first.departureDateTime,
+      isPaid: hasChargedLeg && areAllChargedLegsPaid,
     );
   }
 

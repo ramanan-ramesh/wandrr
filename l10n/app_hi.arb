@@ -199,5 +199,13 @@
   "noTripsSubtitle": "अपनी पहली यात्रा की योजना बनाएं और यादें बनाएं जो जीवन भर रहें।",
   "debt": "ऋण",
   "breakdown": "विश्लेषण",
-  "noEventsScheduled": "इस दिन के लिए कोई कार्यक्रम निर्धारित नहीं है"
+  "noEventsScheduled": "इस दिन के लिए कोई कार्यक्रम निर्धारित नहीं है",
+  "alreadyPaid": "भुगतान हो चुका है",
+  "alreadyPaidSubtitle": "{currency} में दर्ज, विनिमय दर लॉक है",
+  "notYetPaidSubtitle": "भुगतान हो जाने पर दर लॉक करने और {currency} में दर्ज करने के लिए चालू करें",
+  "paidExpenseCurrencyLocked": "भुगतान किए गए खर्च यात्रा की मुद्रा में दर्ज किए जाते हैं",
+  "convertedToTripCurrency": "आज की दर से {currency} में बदला गया। यदि आपके भुगतान की राशि अलग थी तो उसे समायोजित करें।",
+  "tripCurrencyConversionFailed": "{currency} में बदला नहीं जा सका। कृपया बाद में पुनः प्रयास करें।",
+  "paid": "भुगतान हुआ",
+  "tripCurrencyLocked": "यात्रा बनने के बाद मुद्रा बदली नहीं जा सकती"
 }

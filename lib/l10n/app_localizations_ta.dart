@@ -621,4 +621,37 @@ class AppLocalizationsTa extends AppLocalizations {
 
   @override
   String get noEventsScheduled => 'இந்த நாளுக்கு நிகழ்வுகள் திட்டமிடப்படவில்லை';
+
+  @override
+  String get alreadyPaid => 'ஏற்கனவே செலுத்தப்பட்டது';
+
+  @override
+  String alreadyPaidSubtitle(String currency) {
+    return '$currency இல் பதிவு செய்யப்பட்டது, மாற்று விகிதம் பூட்டப்பட்டது';
+  }
+
+  @override
+  String notYetPaidSubtitle(String currency) {
+    return 'செலுத்தியதும் விகிதத்தை பூட்டி $currency இல் பதிவு செய்ய இயக்கவும்';
+  }
+
+  @override
+  String get paidExpenseCurrencyLocked =>
+      'செலுத்தப்பட்ட செலவுகள் பயண நாணயத்தில் பதிவு செய்யப்படுகின்றன';
+
+  @override
+  String convertedToTripCurrency(String currency) {
+    return 'இன்றைய விகிதத்தில் $currency க்கு மாற்றப்பட்டது. நீங்கள் செலுத்திய தொகை வேறுபட்டால் அதை சரிசெய்யவும்.';
+  }
+
+  @override
+  String tripCurrencyConversionFailed(String currency) {
+    return '$currency க்கு மாற்ற முடியவில்லை. பிறகு மீண்டும் முயற்சிக்கவும்.';
+  }
+
+  @override
+  String get paid => 'செலுத்தப்பட்டது';
+
+  @override
+  String get tripCurrencyLocked => 'பயணம் உருவான பிறகு நாணயத்தை மாற்ற முடியாது';
 }

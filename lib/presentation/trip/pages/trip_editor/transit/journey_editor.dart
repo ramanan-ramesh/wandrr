@@ -385,11 +385,13 @@ class JourneyEditorState extends State<JourneyEditor> {
   /// Handles edits made through the combined (single-expense) editor, which
   /// always writes onto the canonical (first) leg's expense.
   void _handleCombinedExpenseUpdated(
-      Map<String, double> paidBy, List<String> splitBy, Money totalExpense) {
+      Map<String, double> paidBy, List<String> splitBy, Money totalExpense,
+      {required bool isPaid}) {
     final canonical = _legs.first;
     canonical.expense.paidBy = Map.from(paidBy);
     canonical.expense.splitBy = List.from(splitBy);
     canonical.expense.currency = totalExpense.currency;
+    canonical.expense.isPaid = isPaid;
     _onLegUpdated(0, needsRebuild: false);
   }
 

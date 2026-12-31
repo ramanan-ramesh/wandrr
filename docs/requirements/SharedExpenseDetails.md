@@ -36,6 +36,26 @@
 
 - **REQ_EXD_011**: Changing currency updates the displayed total currency.
 
+#### SharedExpenseDetails.PaymentStatus
+
+- **REQ_EXD_015**: Expense details let the user mark whether the expense has already been paid.
+
+- **REQ_EXD_016**: New expense-bearing items start as not yet paid.
+
+- **REQ_EXD_017**: The payment status explains that a paid expense is recorded in the trip currency so its exchange rate stays locked.
+
+- **REQ_EXD_018**: While an expense is marked as paid, its currency is the trip currency and cannot be changed; the user is told why when trying to change it.
+
+- **REQ_EXD_019**: Marking an expense recorded in another currency as paid converts its amounts into the trip currency at the current exchange rate, and the user is told the amounts can be adjusted to match what was actually paid.
+
+- **REQ_EXD_020**: If the amounts cannot be converted into the trip currency, the expense stays not yet paid and the user is told to check the connection and try again.
+
+- **REQ_EXD_021**: The user can mark a paid expense as not yet paid again, which keeps its amounts in the trip currency and allows its currency to be changed.
+
+- **REQ_EXD_022**: Expense-bearing stays, transits, sights, standalone expenses, and multi-leg journey expenses all support payment status.
+
+- **REQ_EXD_023**: The total of a paid expense does not change when exchange rates change.
+
 #### SharedExpenseDetails.LiveUpdates
 
 - **REQ_EXD_012**: Changes to payers, split participants, amounts, or currency immediately update the parent editor's validation and displayed totals.

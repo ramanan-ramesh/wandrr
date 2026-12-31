@@ -20,13 +20,15 @@ class ExpenseFacade extends Equatable {
   Map<String, double> paidBy;
   List<String> splitBy;
   DateTime? dateTime;
+  bool isPaid;
 
   ExpenseFacade(
       {required this.currency,
       required this.paidBy,
       required this.splitBy,
       this.description,
-      this.dateTime});
+      this.dateTime,
+      this.isPaid = false});
 
   ExpenseFacade.newUiEntry(
       {required Iterable<String> allTripContributors,
@@ -35,20 +37,23 @@ class ExpenseFacade extends Equatable {
       : currency = defaultCurrency,
         paidBy = Map.fromIterables(
             allTripContributors, List.filled(allTripContributors.length, 0)),
-        splitBy = allTripContributors.toList();
+        splitBy = allTripContributors.toList(),
+        isPaid = false;
 
   ExpenseFacade clone() => ExpenseFacade(
       description: description,
       currency: currency,
       paidBy: Map.from(paidBy),
       splitBy: List.from(splitBy),
-      dateTime: dateTime?.copyWith());
+      dateTime: dateTime?.copyWith(),
+      isPaid: isPaid);
 
   void copyWith(ExpenseFacade expenseModelFacade) {
     description = expenseModelFacade.description;
     currency = expenseModelFacade.currency;
     paidBy = Map.from(expenseModelFacade.paidBy);
     splitBy = List.from(expenseModelFacade.splitBy);
+    isPaid = expenseModelFacade.isPaid;
     dateTime = expenseModelFacade.dateTime == null
         ? null
         : DateTime(
@@ -60,7 +65,8 @@ class ExpenseFacade extends Equatable {
   bool get isValid => paidBy.isNotEmpty && splitBy.isNotEmpty;
 
   @override
-  List<Object?> get props => [description, currency, paidBy, splitBy, dateTime];
+  List<Object?> get props =>
+      [description, currency, paidBy, splitBy, dateTime, isPaid];
 }
 
 /// Interface for trip entities that carry an attached expense (facade).
