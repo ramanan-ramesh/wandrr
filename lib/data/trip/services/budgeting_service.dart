@@ -28,6 +28,9 @@ abstract class BudgetingServiceFacade {
   double get totalExpenditure;
 
   String formatCurrency(Money money);
+
+  Future<Map<String, double>?> convertToTripCurrency(
+      Map<String, double> amountsByContributor, String currency);
 }
 
 /// Internal event handler for budgeting operations.

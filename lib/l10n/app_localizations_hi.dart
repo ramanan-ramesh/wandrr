@@ -617,4 +617,38 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get noEventsScheduled =>
       'इस दिन के लिए कोई कार्यक्रम निर्धारित नहीं है';
+
+  @override
+  String get alreadyPaid => 'भुगतान हो चुका है';
+
+  @override
+  String alreadyPaidSubtitle(String currency) {
+    return '$currency में दर्ज, विनिमय दर लॉक है';
+  }
+
+  @override
+  String notYetPaidSubtitle(String currency) {
+    return 'भुगतान हो जाने पर दर लॉक करने और $currency में दर्ज करने के लिए चालू करें';
+  }
+
+  @override
+  String get paidExpenseCurrencyLocked =>
+      'भुगतान किए गए खर्च यात्रा की मुद्रा में दर्ज किए जाते हैं';
+
+  @override
+  String convertedToTripCurrency(String currency) {
+    return 'आज की दर से $currency में बदला गया। यदि आपके भुगतान की राशि अलग थी तो उसे समायोजित करें।';
+  }
+
+  @override
+  String tripCurrencyConversionFailed(String currency) {
+    return '$currency में बदला नहीं जा सका। कृपया बाद में पुनः प्रयास करें।';
+  }
+
+  @override
+  String get paid => 'भुगतान हुआ';
+
+  @override
+  String get tripCurrencyLocked =>
+      'यात्रा बनने के बाद मुद्रा बदली नहीं जा सकती';
 }

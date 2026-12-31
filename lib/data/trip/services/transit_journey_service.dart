@@ -226,6 +226,11 @@ class TransitJourneyService implements TransitJourneyServiceFacade {
     final canonicalCurrency = canonical.expense.currency;
     final mergedPaidBy = <String, double>{};
     final mergedSplitBy = <String>{};
+    final chargedLegs =
+        legs.where((leg) => leg.expense.totalExpense.amount > 0).toList();
+    final isMergedExpensePaid = chargedLegs.isEmpty
+        ? canonical.expense.isPaid
+        : chargedLegs.every((leg) => leg.expense.isPaid);
 
     for (final leg in legs) {
       mergedSplitBy.addAll(leg.expense.splitBy);
@@ -244,9 +249,11 @@ class TransitJourneyService implements TransitJourneyServiceFacade {
 
     canonical.expense.paidBy = mergedPaidBy;
     canonical.expense.splitBy = mergedSplitBy.toList();
+    canonical.expense.isPaid = isMergedExpensePaid;
 
     for (final leg in legs.skip(1)) {
       leg.expense.currency = canonicalCurrency;
+      leg.expense.isPaid = canonical.expense.isPaid;
       leg.expense.splitBy = mergedSplitBy.toList();
       leg.expense.paidBy = {for (final c in mergedSplitBy) c: 0.0};
     }

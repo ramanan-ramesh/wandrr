@@ -208,7 +208,6 @@ class _TripDetailsEditorState extends State<TripDetailsEditor>
           _kSectionHeaderSpacing,
           PlatformMoneyEditField(
             selectedCurrency: selectedCurrency,
-            allCurrencies: allCurrencies,
             onAmountUpdated: (updatedAmount) {
               widget.tripMetadataFacade.budget = Money(
                 currency: widget.tripMetadataFacade.budget.currency,
@@ -217,13 +216,8 @@ class _TripDetailsEditorState extends State<TripDetailsEditor>
               widget.onTripMetadataUpdated();
             },
             isAmountEditable: true,
-            onCurrencySelected: (newCurrency) {
-              widget.tripMetadataFacade.budget = Money(
-                currency: newCurrency.code,
-                amount: widget.tripMetadataFacade.budget.amount,
-              );
-              widget.onTripMetadataUpdated();
-            },
+            currencyLock: CurrencyLock.tripCurrency,
+            onCurrencySelected: (_) {},
             initialAmount: widget.tripMetadataFacade.budget.amount,
             textInputAction: TextInputAction.done,
           ),

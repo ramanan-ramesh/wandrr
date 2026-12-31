@@ -345,11 +345,13 @@ class _TravelEditorState extends State<TravelEditor> {
   void _handleExpenseUpdated(
     Map<String, double> paidBy,
     List<String> splitBy,
-    Money totalExpense,
-  ) {
+    Money totalExpense, {
+    required bool isPaid,
+  }) {
     _transitFacade.expense.paidBy = Map.from(paidBy);
     _transitFacade.expense.splitBy = List.from(splitBy);
     _transitFacade.expense.currency = totalExpense.currency;
+    _transitFacade.expense.isPaid = isPaid;
     widget.onTransitUpdated(needsRebuild: false);
   }
 

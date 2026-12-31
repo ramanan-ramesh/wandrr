@@ -34,6 +34,12 @@
 
 - **REQ_BUD_018**: Activating a linked expense opens the relevant stay, transit, or itinerary editing flow.
 
+###### BudgetingPage.Expenses.Item.PaymentStatus
+
+- **REQ_BUD_033**: An expense item that has already been paid is marked as paid.
+
+- **REQ_BUD_034**: A multi-leg journey entry is marked as paid only when every leg that carries a cost has been paid.
+
 ###### BudgetingPage.Expenses.Item.MultiLegJourney
 
 - **REQ_BUD_030**: A multi-leg journey appears as a single expense entry describing the journey's source and destination, instead of one entry per leg.
@@ -77,5 +83,3 @@
 #### BudgetingPage.LiveUpdates
 
 - **REQ_BUD_028**: Expense, debt, breakdown, and budget summary content update when expenses are created, changed, or removed.
-
-- **REQ_BUD_029**: Budgeting content updates when the trip currency changes.

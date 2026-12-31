@@ -11,6 +11,7 @@ class ExpenseModelImplementation extends ExpenseFacade
   static const _splitByField = 'splitBy';
   static const _dateTimeField = 'dateTime';
   static const _descriptionField = 'description';
+  static const _isPaidField = 'isPaid';
 
   ExpenseModelImplementation.fromModelFacade(
       {required ExpenseFacade expenseModelFacade})
@@ -19,7 +20,8 @@ class ExpenseModelImplementation extends ExpenseFacade
             paidBy: expenseModelFacade.paidBy,
             splitBy: expenseModelFacade.splitBy,
             description: expenseModelFacade.description,
-            dateTime: expenseModelFacade.dateTime);
+            dateTime: expenseModelFacade.dateTime,
+            isPaid: expenseModelFacade.isPaid);
 
   static ExpenseModelImplementation fromJson(Map<String, dynamic> json) {
     var currency = json[_currencyField] as String;
@@ -40,7 +42,8 @@ class ExpenseModelImplementation extends ExpenseFacade
         paidBy: paidBy,
         splitBy: splitBy,
         description: json[_descriptionField],
-        dateTime: dateTimeValue?.toDate());
+        dateTime: dateTimeValue?.toDate(),
+        isPaid: json[_isPaidField] == true);
   }
 
   @override
@@ -52,6 +55,7 @@ class ExpenseModelImplementation extends ExpenseFacade
       if (description != null && description!.isNotEmpty)
         _descriptionField: description,
       if (dateTime != null) _dateTimeField: Timestamp.fromDate(dateTime!),
+      if (isPaid) _isPaidField: true,
     };
   }
 
@@ -64,6 +68,7 @@ class ExpenseModelImplementation extends ExpenseFacade
     required super.splitBy,
     super.description,
     super.dateTime,
+    super.isPaid,
   });
 }
 

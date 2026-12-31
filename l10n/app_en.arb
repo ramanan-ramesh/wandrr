@@ -222,5 +222,41 @@
   "noTripsSubtitle": "Plan your first trip and make memories that last a lifetime.",
   "debt": "Debt",
   "breakdown": "Breakdown",
-  "noEventsScheduled": "No events scheduled for this day"
+  "noEventsScheduled": "No events scheduled for this day",
+  "alreadyPaid": "Already paid",
+  "alreadyPaidSubtitle": "Recorded in {currency} so the exchange rate stays locked",
+  "@alreadyPaidSubtitle": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "notYetPaidSubtitle": "Turn on once paid to lock the amount in {currency}",
+  "@notYetPaidSubtitle": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "paidExpenseCurrencyLocked": "Paid expenses are recorded in the trip currency",
+  "convertedToTripCurrency": "Converted to {currency} at today's rate. Adjust the amounts to match what was actually paid.",
+  "@convertedToTripCurrency": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "tripCurrencyConversionFailed": "Couldn't convert to {currency}. Check your connection and try again.",
+  "@tripCurrencyConversionFailed": {
+    "placeholders": {
+      "currency": {
+        "type": "String"
+      }
+    }
+  },
+  "paid": "Paid",
+  "tripCurrencyLocked": "The trip currency can't be changed once the trip is created"
 }

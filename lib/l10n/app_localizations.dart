@@ -1257,6 +1257,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No events scheduled for this day'**
   String get noEventsScheduled;
+
+  /// No description provided for @alreadyPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Already paid'**
+  String get alreadyPaid;
+
+  /// No description provided for @alreadyPaidSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded in {currency} so the exchange rate stays locked'**
+  String alreadyPaidSubtitle(String currency);
+
+  /// No description provided for @notYetPaidSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on once paid to lock the amount in {currency}'**
+  String notYetPaidSubtitle(String currency);
+
+  /// No description provided for @paidExpenseCurrencyLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid expenses are recorded in the trip currency'**
+  String get paidExpenseCurrencyLocked;
+
+  /// No description provided for @convertedToTripCurrency.
+  ///
+  /// In en, this message translates to:
+  /// **'Converted to {currency} at today\'s rate. Adjust the amounts to match what was actually paid.'**
+  String convertedToTripCurrency(String currency);
+
+  /// No description provided for @tripCurrencyConversionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t convert to {currency}. Check your connection and try again.'**
+  String tripCurrencyConversionFailed(String currency);
+
+  /// No description provided for @paid.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid'**
+  String get paid;
+
+  /// No description provided for @tripCurrencyLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'The trip currency can\'t be changed once the trip is created'**
+  String get tripCurrencyLocked;
 }
 
 class _AppLocalizationsDelegate

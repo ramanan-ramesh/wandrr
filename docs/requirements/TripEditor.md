@@ -82,7 +82,7 @@
 
 #### TripEditor.TripDetails
 
-- **REQ_TED_024**: Trip details editing allows the user to change trip title, trip dates, budget, and contributors.
+- **REQ_TED_024**: Trip details editing allows the user to change trip title, trip dates, budget amount, and contributors.
 
 ##### TripEditor.TripDetails.Title
 
@@ -94,7 +94,7 @@
 
 ##### TripEditor.TripDetails.Budget
 
-- **REQ_TED_028**: Changing the trip budget currency updates budgeting displays that use the trip currency.
+- **REQ_TED_038**: The trip budget currency is shown in trip details but cannot be changed after the trip is created; the user is told why when trying to change it.
 
 ##### TripEditor.TripDetails.Contributors
 

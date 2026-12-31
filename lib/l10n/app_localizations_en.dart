@@ -615,4 +615,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noEventsScheduled => 'No events scheduled for this day';
+
+  @override
+  String get alreadyPaid => 'Already paid';
+
+  @override
+  String alreadyPaidSubtitle(String currency) {
+    return 'Recorded in $currency so the exchange rate stays locked';
+  }
+
+  @override
+  String notYetPaidSubtitle(String currency) {
+    return 'Turn on once paid to lock the amount in $currency';
+  }
+
+  @override
+  String get paidExpenseCurrencyLocked =>
+      'Paid expenses are recorded in the trip currency';
+
+  @override
+  String convertedToTripCurrency(String currency) {
+    return 'Converted to $currency at today\'s rate. Adjust the amounts to match what was actually paid.';
+  }
+
+  @override
+  String tripCurrencyConversionFailed(String currency) {
+    return 'Couldn\'t convert to $currency. Check your connection and try again.';
+  }
+
+  @override
+  String get paid => 'Paid';
+
+  @override
+  String get tripCurrencyLocked =>
+      'The trip currency can\'t be changed once the trip is created';
 }

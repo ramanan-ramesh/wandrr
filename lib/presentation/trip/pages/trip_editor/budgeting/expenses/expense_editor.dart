@@ -132,10 +132,11 @@ class ExpenseEditor extends StatelessWidget {
             context.isLightTheme ? AppColors.error : AppColors.errorLight,
       ),
       ExpenditureEditTile(
-        callback: (paidBy, splitBy, totalExpense) {
+        callback: (paidBy, splitBy, totalExpense, {required isPaid}) {
           _expense.paidBy = Map.from(paidBy);
           _expense.splitBy = List.from(splitBy);
           _expense.currency = totalExpense.currency;
+          _expense.isPaid = isPaid;
           onExpenseUpdated();
         },
         expenseFacade: _expense,
