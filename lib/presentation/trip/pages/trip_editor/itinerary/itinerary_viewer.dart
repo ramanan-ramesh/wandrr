@@ -52,20 +52,21 @@ class _ItineraryViewerState extends State<ItineraryViewer> {
       buildWhen: _rebuildHelper.shouldRebuild,
       listener: (context, state) {},
       builder: (context, state) {
-        final itinerary = context.activeTrip.itineraryCollection
-            .getItineraryForDay(widget.itineraryDay);
-
-        final eventFactory = TimelineEventFactory(
-          context: context,
-          itineraryDay: widget.itineraryDay,
-        );
-        final timelineEvents = eventFactory.collectTimelineEvents(itinerary);
-
         return StreamBuilder<bool>(
           stream: context.tripRepository.activeTrip!.isFullyLoaded,
           initialData: context.tripRepository.activeTrip!.isFullyLoadedValue,
           builder: (ctx, snap) {
             final isLoaded = snap.data ?? false;
+            final itinerary = context.activeTrip.itineraryCollection
+                .getItineraryForDay(widget.itineraryDay);
+
+            final eventFactory = TimelineEventFactory(
+              context: context,
+              itineraryDay: widget.itineraryDay,
+            );
+            final timelineEvents =
+                eventFactory.collectTimelineEvents(itinerary);
+
             return _buildTimeline(timelineEvents, isLoaded);
           },
         );
